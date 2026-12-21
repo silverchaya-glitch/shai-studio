@@ -675,7 +675,8 @@ async function starJob(id, starred) {
     await api(`/api/jobs/${id}/star`, { method: "POST", body: { starred } });
     loadJobs.sig = null;
     await loadJobs();
-  } catch (e) { alert(e.message); }
+    return true;
+  } catch (e) { alert(e.message); return false; }
 }
 
 // ---------------- archive / delete ----------------
@@ -685,7 +686,8 @@ async function archiveJob(id, archived) {
     await api(`/api/jobs/${id}/archive`, { method: "POST", body: { archived } });
     loadJobs.sig = null;
     await loadJobs();
-  } catch (e) { alert(e.message); }
+    return true;
+  } catch (e) { alert(e.message); return false; }
 }
 
 // Every prompt field has a copy button (.copybtn). Capture phase, so a button inside a clickable row doesn't also open the row.
@@ -720,7 +722,9 @@ async function renameJob(id) {
   if (title == null) return;
   try {
     await api(`/api/jobs/${id}/rename`, { method: "POST", body: { title } });
-    if ($("#detail").open) $("#detail").close();
+    // inside a file's window: update the name where it is, without leaving the file (or restarting the player)
+    const det = $("#detail"), shown = det.open && det.dataset.job === id && det.querySelector("#detTitle");
+    if (shown) { try { const fresh = await api(`/api/jobs/${id}`); shown.textContent = fresh.title ? ` · ${fresh.title}` : ""; } catch { shown.textContent = title.trim() ? ` · ${title.trim()}` : ""; } } // a failed refetch must not look like a failed rename
     loadJobs.sig = null;
     await loadJobs();
   } catch (e) { alert(e.message); }
@@ -1481,7 +1485,7 @@ async function openDetail(id) {
     <div class="detail">
       <div class="viewer">${j.outputs.map((o) => o.kind === "video" ? `<video src="${o.url}" controls autoplay playsinline></video>` : o.kind === "audio" ? `<audio src="${o.url}" controls autoplay style="width:min(420px,90%)"></audio>` : mediaTag(o)).join("") || `<div class="empty">${esc(j.status)}</div>`}</div>
       <div class="side">
-        <div><span class="status ${j.status}">${heStatus(j.status)}</span> · <b>${esc(j.model)}</b>${j.title ? ` · ${esc(j.title)}` : ""}</div>
+        <div><span class="status ${j.status}">${heStatus(j.status)}</span> · <b>${esc(j.model)}</b><span id="detTitle">${j.title ? ` · ${esc(j.title)}` : ""}</span></div>
         <div class="meta">${j.cost_actual != null ? `עלות ${usd(j.cost_actual)} (בפועל)` : `עלות ~${usd(j.cost_estimate)} (אומדן)`} · ${new Date(j.created_at).toLocaleString()}</div>
         ${j.error ? `<div class="error">${esc(j.error)}</div>` : ""}
         ${j.brief ? `<div class="meta">הטקסט המקורי שלי</div><button type="button" class="ghost copybtn" data-next title="העתקת הטקסט ללוח">העתקה</button><pre dir="auto">${esc(j.brief)}</pre><div class="meta">פרומפט באנגלית</div>` : ""}
@@ -1519,13 +1523,19 @@ const isDraft = (j) => j.params.draft && j.status === "done";
 async function detailAction(act, j) {
   const dlg = $("#detail");
   if (act === "close") return dlg.close();
-  if (act === "star") { dlg.close(); return starJob(j.id, !j.starred); }
+  if (act === "star") { // stays in the file: only the button changes
+    if (await starJob(j.id, !j.starred)) { j.starred = !j.starred; const b = dlg.querySelector('[data-act="star"]'); if (b) b.textContent = j.starred ? "★ הסרת הכוכב" : "☆ סימון בכוכב"; }
+    return;
+  }
   if (act === "rename") return renameJob(j.id);
   if (act === "path") return copyPath(j.id);
   if (act === "join") { quietClose(dlg); return openComposer({ preselect: j.id }); }
   if (act === "editjoin") { quietClose(dlg); return openComposer({ edit: j }); }
   if (act === "split") { quietClose(dlg); return openSplit(j.id); }
-  if (act === "archive") { dlg.close(); return archiveJob(j.id, !j.archived); }
+  if (act === "archive") { // stays in the file: only the button changes
+    if (await archiveJob(j.id, !j.archived)) { j.archived = j.archived ? 0 : 1; const b = dlg.querySelector('[data-act="archive"]'); if (b) b.textContent = j.archived ? "שחזור מהארכיון" : "ארכיון"; }
+    return;
+  }
   if (act === "delete") return deleteJob(j.id);
   if (act === "final") {
     const est = await api("/api/estimate", { method: "POST", body: { draft_of: j.id } });

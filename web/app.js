@@ -1133,9 +1133,9 @@ async function openComposer(opts = {}) {
     $("#cmpPool").innerHTML = files.length ? files.map((f, n) => `${n === 0 && nIn ? head(`בציר (${nIn})`) : ""}${n === nIn && nIn && files.length > nIn ? head("שאר הקבצים") : ""}
       <div class="cmp-pool-item" draggable="true" data-n="${n}" title="${esc(nameOf(f))}">
         <input type="checkbox" class="cmp-pick" data-pick="${n}" data-job="${f.j.id}" data-idx="${f.i}" aria-label="סימון V" title="V — מופיע בציר. בלי V — לא בציר.">
-        <video src="${f.o.url}#t=0.1" preload="metadata" muted data-nospace></video>
-        <span dir="auto" title="${esc(nameOf(f))}">${isStar(f.j) ? "★ " : ""}${esc(nameOf(f))}</span>
-        <button type="button" class="ghost" data-add="${n}">הוספה</button><button type="button" class="ghost" data-psplit="${n}" title="פיצול הקובץ לשני קבצים">פיצול</button><button type="button" class="ghost" data-pren="${n}" title="שינוי שם הקובץ">שם</button>
+        <video src="${f.o.url}#t=0.1" preload="metadata" muted data-nospace title="${esc(nameOf(f))}"></video>
+        <span class="cmp-pool-name" dir="auto" title="${esc(nameOf(f))}">${isStar(f.j) ? "★ " : ""}${esc(nameOf(f))}</span>
+        <button type="button" class="ghost" data-psplit="${n}" title="פיצול הקובץ לשני קבצים">פיצול</button><button type="button" class="ghost" data-pren="${n}" title="שינוי שם הקובץ">שם</button>
       </div>`).join("") : `<div class="empty">${only ? "אין קבצים מסומנים בכוכב. בטלי את הסינון כדי לראות את כל הקבצים." : "אין קבצי וידאו בספרייה."}</div>`;
     $("#cmpPool").scrollTop = scroll;
     $("#cmpPool").querySelectorAll(".cmp-pool-item").forEach((el) => {
@@ -1145,7 +1145,6 @@ async function openComposer(opts = {}) {
       el.querySelector("[data-pick]").onchange = (e) => togglePick(e.target);
       el.querySelector("[data-pren]").onclick = () => renameFrom({ jobId: f.j.id });
       el.querySelector("[data-psplit]").onclick = () => { leaveToSplit(f.j.id); };
-      el.querySelector("[data-add]").onclick = () => { remember(); seq.push(mk(f.j.id, f.i)); sel = seq.length - 1; renderSeq(); refreshTotals(); seqBox.lastElementChild?.scrollIntoView({ block: "nearest", inline: "nearest" }); };
     });
     updatePicked();
   }

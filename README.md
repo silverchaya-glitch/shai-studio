@@ -93,6 +93,32 @@ Home Wi-Fi works out of the box; away from home, install Tailscale on both devic
 Every non-local request needs the access token (the link sets an HttpOnly cookie); "New link" revokes old ones.
 Reading local file paths and viewing the links stay local-only.
 
+## Remote server: open Studio in your own browser (SSH tunnel)
+
+If Studio runs on a remote server (e.g. a VPS), you don't need to open any port to the internet.
+Create an SSH tunnel **from your own computer** and use the browser locally. The server keeps listening on `127.0.0.1` only, which is the safest setup.
+
+1. **On the server:** make sure Studio is running (`npm start`, or the service) on port `4477`.
+2. **On your computer** (not on the server) open a terminal: on Windows press `Win + R`, type `cmd`, Enter. macOS/Linux: Terminal. Windows 10/11 already includes `ssh`; check with `ssh -V`.
+3. Run (replace `USER` and `SERVER_IP` with your own):
+
+   ```
+   ssh -N -L 4477:127.0.0.1:4477 USER@SERVER_IP
+   ```
+
+   - `-L 4477:127.0.0.1:4477` means: my computer's port 4477 → port 4477 on the server itself.
+   - `-N` opens only the tunnel, without a shell. The window looks "stuck" with no output. That is normal; leave it open.
+   - Enter the server password when asked (or use a key: add `-i C:\Users\YOU\.ssh\id_ed25519`). A non-standard SSH port: add `-p PORT`.
+4. Open **http://localhost:4477** in your browser. You are now working with the remote Studio.
+5. To disconnect, press `Ctrl + C` in the CMD window (or close it). The tunnel closes and the page stops loading.
+
+Tips:
+
+- **Port 4477 already used on your computer** (e.g. a local Studio is running)? Use another local port: `ssh -N -L 5500:127.0.0.1:4477 USER@SERVER_IP` and open `http://localhost:5500`.
+- **Drops after a while?** Add keep-alive: `ssh -N -o ServerAliveInterval=30 -L 4477:127.0.0.1:4477 USER@SERVER_IP`.
+- Keep the Studio **keys and data on the server**; nothing is stored on your computer except the browser page.
+- Don't switch on "Other devices" for this setup. The tunnel makes the connection look local, so no access token is needed, and the port stays closed to everyone else.
+
 ## Money safety
 
 - Monthly cap (top bar → Cap) is enforced server-side; nothing runs until a cap is set.

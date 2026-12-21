@@ -10,9 +10,9 @@ export function cleanText(input: unknown): string {
   const cleaned = s.replace(INVISIBLE, (ch, offset: number) => {
     const code = ch.codePointAt(0)!;
     if (code >= 0xe0020 && code <= 0xe007f) { // tag characters count only as the tail of a subdivision flag (🏴 + tags)
-      const prev = [...s.slice(0, offset)].pop() ?? "";
-      const pc = prev.codePointAt(0) ?? 0;
-      return pc === 0x1f3f4 || (pc >= 0xe0020 && pc <= 0xe007f) ? ch : "";
+      const before = [...s.slice(0, offset)];
+      while (before.length && (before[before.length - 1].codePointAt(0) ?? 0) >= 0xe0020 && (before[before.length - 1].codePointAt(0) ?? 0) <= 0xe007f) before.pop();
+      return before.pop()?.codePointAt(0) === 0x1f3f4 ? ch : ""; // the run must start right after the black flag
     }
     if (code === 0x200d) {
       const prev = [...s.slice(0, offset)].pop() ?? "";

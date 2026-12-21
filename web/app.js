@@ -435,7 +435,7 @@ async function route() {
 }
 addEventListener("popstate", scheduleRoute);
 addEventListener("hashchange", scheduleRoute);
-$("#filterModel").onchange = $("#filterKind").onchange = $("#filterOrigin").onchange = () => loadJobs();
+$("#filterLabel").onchange = $("#filterModel").onchange = $("#filterKind").onchange = $("#filterOrigin").onchange = () => loadJobs();
 $("#search").oninput = () => { clearTimeout(loadJobs.t); loadJobs.t = setTimeout(loadJobs, 250); };
 
 // Video thumbnails are still images, not <video> elements: Chrome allows only ~75 live players per page, and a
@@ -511,6 +511,9 @@ function mediaTag(o, attrs = "") {
 }
 
 const ACTIVE = ["queued", "submitting", "running", "downloading"];
+// Labels: small tags with an ✕ that removes the label from that file only.
+const labelChips = (j) => (j.labels || []).length ? `<div class="lbl-tags">${j.labels.map((l) => `<span class="lbl-chip">${esc(l)}<button type="button" class="lbl-x" data-job="${j.id}" data-label="${esc(l)}" aria-label="הסרת התווית" title="הסרת התווית מהקובץ">×</button></span>`).join("")}</div>` : "";
+state.picked = new Set();
 // Seedance through ModelArk / fal refuses references with realistic people; EvoLink's route accepts them.
 const faceBlocked = (j) => j.status === "failed" && j.model.startsWith("seedance") && !j.model.endsWith("-evolink") && /real person|realistic faces|likeness/i.test(j.error || "");
 
@@ -525,10 +528,12 @@ function renderJobs() {
         <div class="media">${j.outputs[0] ? mediaTag(j.outputs[0]) : esc(heStatus(j.status))}</div>
         <div style="min-width:0">
           <div class="prompt">${j.title ? `<b>${esc(j.title)}</b> · ` : ""}${esc(j.prompt || "(בלי פרומפט)")}</div>
+          ${labelChips(j)}
           <div class="meta"><span class="status ${j.status}">${heStatus(j.status)}</span>${j.params.draft ? ` · <b>טיוטה</b>` : ""} · ${esc(j.model)} · ${j.cost_actual != null ? usd(j.cost_actual) : `~${usd(j.cost_estimate)}`} · ${new Date(j.created_at).toLocaleString()}</div>
           ${j.error ? `<div class="err">${esc(j.error)}</div>` : ""}
         </div>
         <div class="row-actions">
+          <button class="ghost copybtn" data-job="${j.id}" title="העתקת הפרומפט ללוח">העתקת פרומפט</button>
           <button class="ghost reuse" data-id="${j.id}" title="טעינה מחדש של הפרומפט, ההגדרות והרפרנסים לטופס">שימוש חוזר</button>
           ${faceBlocked(j) ? `<button class="ghost evolink" data-id="${j.id}" title="טעינת הבקשה עם Seedance 2.5 דרך EvoLink, שמקבל אנשים ברפרנסים">ניסיון ב-EvoLink</button>` : ""}
           ${j.outputs.map((o, i) => `<a class="ghost dl" href="${o.url}" download title="שמירת עותק במכשיר הזה">הורדה${j.outputs.length > 1 ? ` ${i + 1}` : ""}</a>`).join("")}
@@ -563,21 +568,67 @@ function renderJobs() {
   } else if (state.tab === "library") {
     const tiles = state.jobs.filter((j) => j.status === "done").flatMap((j) => j.outputs.map((o, i) => ({ j, o, i })));
     $("#library").innerHTML = tiles.length ? tiles.map(({ j, o }) => `
-      <div class="tile" data-id="${j.id}">${mediaTag(o, "data-hover")}
+      <div class="tile ${state.picked.has(j.id) ? "picked" : ""}" data-id="${j.id}">${mediaTag(o, "data-hover")}
+        <input type="checkbox" class="tile-pick" data-id="${j.id}" ${state.picked.has(j.id) ? "checked" : ""} aria-label="בחירה" title="בחירה — כדי לתת תווית לכמה קבצים יחד">
         <button class="tile-star ${j.starred ? "on" : ""}" data-id="${j.id}" data-on="${j.starred ? 1 : 0}" title="${j.starred ? "הסרת הכוכב" : "סימון בכוכב — מוסיף לחיבור"}" aria-label="כוכב">${j.starred ? "★" : "☆"}</button>
         <div class="tile-actions"><button class="det" data-id="${j.id}" title="העתקת שם הקובץ והנתיב שלו">העתק שם וניתוב</button><button class="ren" data-id="${j.id}" title="שינוי שם">שינוי שם</button><button class="arch" data-id="${j.id}" title="העברה לארכיון">ארכיון</button><button class="del" data-id="${j.id}" title="מחיקה סופית">מחיקה</button></div>
-        <div class="cap">${esc(j.model)} · ${esc(j.title || j.prompt.slice(0, 60))}</div></div>`).join("") : `<div class="empty">עדיין לא נוצר כלום.</div>`;
+        <div class="cap">${esc(j.model)} · ${esc(j.title || j.prompt.slice(0, 60))}${labelChips(j)}</div></div>`).join("") : `<div class="empty">עדיין לא נוצר כלום.</div>`;
     $("#library").querySelectorAll(".tile").forEach((el) => (el.onclick = () => openDetail(el.dataset.id)));
     $("#library").querySelectorAll(".tile .tile-star").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); starJob(b.dataset.id, b.dataset.on !== "1"); }));
     $("#library").querySelectorAll(".tile .det").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); copyPath(b.dataset.id); }));
     $("#library").querySelectorAll(".tile .ren").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); renameJob(b.dataset.id); }));
     $("#library").querySelectorAll(".tile .arch").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); archiveJob(b.dataset.id, true); }));
+    $("#library").querySelectorAll(".tile .tile-pick").forEach((c) => {
+      c.onclick = (e) => e.stopPropagation();
+      c.onchange = () => { c.checked ? state.picked.add(c.dataset.id) : state.picked.delete(c.dataset.id); c.closest(".tile").classList.toggle("picked", c.checked); renderBulk(); };
+    });
     $("#library").querySelectorAll(".tile .del").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); deleteJob(b.dataset.id); }));
   }
+  renderBulk();
 }
+
+// Multi-select bar (library only): add a label to every picked file, or remove one.
+function renderBulk() {
+  const bar = $("#bulkBar");
+  bar.hidden = state.tab !== "library" || state.picked.size === 0;
+  if (bar.hidden) return;
+  $("#bulkCount").textContent = `נבחרו ${state.picked.size}`;
+  const present = [...new Set(state.jobs.filter((j) => state.picked.has(j.id)).flatMap((j) => j.labels || []))];
+  $("#bulkRemoveSel").innerHTML = `<option value="">הסרת תווית…</option>` + present.map((l) => `<option>${esc(l)}</option>`).join("");
+}
+async function loadLabels() {
+  try {
+    const { labels } = await api("/api/labels");
+    state.labelList = labels;
+    $("#labelList").innerHTML = labels.map((l) => `<option value="${esc(l.label)}"></option>`).join("");
+    const cur = $("#filterLabel").value;
+    $("#filterLabel").innerHTML = `<option value="">כל התוויות</option>` + labels.map((l) => `<option value="${esc(l.label)}">${esc(l.label)} (${l.count})</option>`).join("");
+    $("#filterLabel").value = labels.some((l) => l.label === cur) ? cur : "";
+  } catch { /* the list is a convenience; the rest keeps working */ }
+}
+async function labelsChanged() { await loadLabels(); loadJobs.sig = null; await loadJobs(); renderBulk(); } // labels first: the filter may reset
+$("#bulkAdd").onclick = async () => {
+  const add = $("#bulkLabel").value.split(",").map((x) => x.trim()).filter(Boolean);
+  if (!add.length || !state.picked.size) return;
+  try { await api("/api/jobs/labels", { method: "POST", body: { ids: [...state.picked], add } }); $("#bulkLabel").value = ""; await labelsChanged(); } catch (e) { alert(e.message); }
+};
+$("#bulkRemove").onclick = async () => {
+  const label = $("#bulkRemoveSel").value;
+  if (!label) return;
+  try { await api("/api/jobs/labels/remove", { method: "POST", body: { ids: [...state.picked], label } }); await labelsChanged(); } catch (e) { alert(e.message); }
+};
+$("#bulkAll").onclick = () => { for (const j of state.jobs) if (j.status === "done") state.picked.add(j.id); renderJobs(); renderBulk(); };
+$("#bulkClear").onclick = () => { state.picked.clear(); renderJobs(); renderBulk(); };
+document.addEventListener("click", async (e) => {
+  const x = e.target.closest?.(".lbl-x");
+  if (!x) return;
+  e.stopPropagation();
+  try { await api("/api/jobs/labels/remove", { method: "POST", body: { ids: [x.dataset.job], label: x.dataset.label } }); await labelsChanged(); } catch (err) { alert(err.message); }
+}, true);
 
 async function loadJobs() {
   const qs = new URLSearchParams({ limit: "200" });
+  if ($("#filterLabel").value) qs.set("label", $("#filterLabel").value);
   if ($("#filterModel").value) qs.set("model", $("#filterModel").value);
   if ($("#search").value) qs.set("q", $("#search").value);
   if (state.tab === "archive") qs.set("archived", "1");
@@ -589,12 +640,13 @@ async function loadJobs() {
         (!kind || j.outputs.some((o) => o.kind === kind)) &&
         (!origin || (origin === "split" ? j.model === "split" : j.model !== "split")));
     }
-    const sig = JSON.stringify(data.jobs.map((j) => [j.id, j.status, j.error, j.outputs.length]));
+    const sig = JSON.stringify(data.jobs.map((j) => [j.id, j.status, j.error, j.outputs.length, j.labels, j.title]));
     renderBudget(data.budget);
     if (sig !== loadJobs.sig) {
       if (loadJobs.sig) { refreshEstimate(); loadBalances(true); }
       loadJobs.sig = sig;
       state.jobs = data.jobs;
+      if (state.tab === "library") for (const id of [...state.picked]) if (!data.jobs.some((j) => j.id === id)) state.picked.delete(id); // only against fresh data
       renderJobs();
     }
   } catch (e) {
@@ -633,6 +685,21 @@ async function archiveJob(id, archived) {
     await loadJobs();
   } catch (e) { alert(e.message); }
 }
+
+// Every prompt field has a copy button (.copybtn). Capture phase, so a button inside a clickable row doesn't also open the row.
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest?.(".copybtn");
+  if (!b) return;
+  e.stopPropagation();
+  const text = b.dataset.from ? $(b.dataset.from).value
+    : b.dataset.job ? state.jobs.find((j) => j.id === b.dataset.job)?.prompt
+    : b.nextElementSibling?.textContent;
+  if (!text) return;
+  const old = b.textContent;
+  try { await navigator.clipboard.writeText(text); b.textContent = "הועתק ✓"; }
+  catch { prompt("העתיקי את הפרומפט (Ctrl+C):", text); return; }
+  setTimeout(() => (b.textContent = old), 1500);
+}, true);
 
 // "Copy name and path": puts the file's full path (which ends with its file name) on the clipboard.
 async function copyPath(id) {
@@ -1333,7 +1400,8 @@ async function openDetail(id) {
         <div><span class="status ${j.status}">${heStatus(j.status)}</span> · <b>${esc(j.model)}</b>${j.title ? ` · ${esc(j.title)}` : ""}</div>
         <div class="meta">${j.cost_actual != null ? `עלות ${usd(j.cost_actual)} (בפועל)` : `עלות ~${usd(j.cost_estimate)} (אומדן)`} · ${new Date(j.created_at).toLocaleString()}</div>
         ${j.error ? `<div class="error">${esc(j.error)}</div>` : ""}
-        ${j.brief ? `<div class="meta">הטקסט המקורי שלי</div><pre dir="auto">${esc(j.brief)}</pre><div class="meta">פרומפט באנגלית</div>` : ""}
+        ${j.brief ? `<div class="meta">הטקסט המקורי שלי</div><button type="button" class="ghost copybtn" data-next title="העתקת הטקסט ללוח">העתקה</button><pre dir="auto">${esc(j.brief)}</pre><div class="meta">פרומפט באנגלית</div>` : ""}
+        ${j.prompt ? `<button type="button" class="ghost copybtn" data-next title="העתקת הפרומפט ללוח">העתקת פרומפט</button>` : ""}
         <pre>${esc(j.prompt || "(בלי פרומפט)")}</pre>
         <pre>${esc(JSON.stringify(j.params, null, 1))}</pre>
         ${j.refs.length ? `<div class="refs">${j.refs.map((a) => `<div class="ref">${a.kind === "image" ? `<img class="thumb" src="${a.url}">` : `<div class="thumb">${a.kind}</div>`}<div class="name">${esc(a.name)}</div></div>`).join("")}</div>` : ""}
@@ -1718,6 +1786,7 @@ async function boot() {
   renderBackup(s.backup);
   if (!s.mock && !Object.values(s.keys).some(Boolean)) openKeys(true);
   setInterval(loadBalances, 90_000);
+  loadLabels();
   for (const m of s.models) $("#filterModel").add(new Option(heLabel(m.label), m.id));
   renderKindTabs();
   renderBudget(s.budget);

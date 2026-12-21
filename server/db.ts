@@ -77,7 +77,7 @@ for (const column of ["hidden INTEGER NOT NULL DEFAULT 0", "last_used_at TEXT"])
 
 // Per-file clean-up: archived jobs are hidden from the queue/library but can be restored; deleted jobs lose their
 // files and disappear from every list, while the row stays so past spend totals remain correct.
-for (const column of ["archived INTEGER NOT NULL DEFAULT 0", "deleted INTEGER NOT NULL DEFAULT 0", "title TEXT", "starred INTEGER NOT NULL DEFAULT 0", "star_order REAL"]) {
+for (const column of ["archived INTEGER NOT NULL DEFAULT 0", "deleted INTEGER NOT NULL DEFAULT 0", "title TEXT", "labels TEXT", "starred INTEGER NOT NULL DEFAULT 0", "star_order REAL"]) {
   try {
     db.exec(`ALTER TABLE jobs ADD COLUMN ${column}`);
   } catch {
@@ -134,6 +134,7 @@ export type JobRow = {
   cost_actual: number | null;
   outputs: string | null;
   parent_id: string | null;
+  labels: string | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;

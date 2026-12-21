@@ -1,3 +1,4 @@
+import { cleanText } from "./labels.ts";
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -84,7 +85,7 @@ export async function joinOutputs(items: JoinItem[], title?: string, replaceId?:
     throw e;
   }
   const t0 = now();
-  const name = (title || "").trim();
+  const name = cleanText(title);
   if (target) {
     db.prepare("UPDATE jobs SET params = ?, finished_at = ?, title = COALESCE(?, title), prompt = ? WHERE id = ?")
       .run(JSON.stringify({ sources: items }), t0, name || null, name ? name : target.prompt, id);

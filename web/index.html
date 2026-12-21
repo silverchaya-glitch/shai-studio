@@ -49,6 +49,7 @@
       <div class="assist">
         <button id="assistBtn" class="ghost" title="כותב מחדש את הבקשה כפרומפט באנגלית שמותאם למודל שנבחר. עולה בערך סנט אחד.">✨ כתיבת פרומפט באנגלית</button>
         <button id="assistUndo" class="ghost" hidden>↩ חזרה לטקסט שלי</button>
+        <button type="button" class="ghost copybtn" data-from="#prompt" title="העתקת הפרומפט ללוח">📋 העתקת פרומפט</button>
         <button id="clearPrompt" class="ghost" title="מחיקת כל הטקסט בתיבת הפרומפט">✕ ניקוי</button>
         <span id="assistNote" class="note"></span>
       </div>
@@ -94,10 +95,21 @@
           <select id="filterModel"><option value="">כל המודלים</option></select>
           <select id="filterKind" aria-label="סוג קובץ"><option value="">כל הסוגים</option><option value="video">וידאו</option><option value="image">תמונה</option><option value="audio">שמע</option></select>
           <select id="filterOrigin" aria-label="מקור"><option value="">גם וגם</option><option value="source">רק קבצי מקור</option><option value="split">רק פיצול</option></select>
-          <input id="search" type="search" placeholder="חיפוש בפרומפטים">
+          <select id="filterLabel" aria-label="תווית"><option value="">כל התוויות</option></select>
+          <input id="search" type="search" placeholder="חיפוש בפרומפטים ובתוויות">
         </div>
       </nav>
       <div id="queue" class="tab"></div>
+      <div id="bulkBar" class="bulk-bar" hidden>
+        <b id="bulkCount"></b>
+        <input id="bulkLabel" list="labelList" placeholder="תווית חדשה, או כמה מופרדות בפסיק" aria-label="תווית להוספה">
+        <datalist id="labelList"></datalist>
+        <button id="bulkAdd" class="primary" type="button" title="מוסיף את התווית לקבצים שנבחרו, בלי למחוק תוויות קיימות">הוספת תווית</button>
+        <select id="bulkRemoveSel" aria-label="תווית להסרה"><option value="">הסרת תווית…</option></select>
+        <button id="bulkRemove" class="ghost" type="button">הסרה</button>
+        <button id="bulkAll" class="ghost" type="button">בחירת הכול</button>
+        <button id="bulkClear" class="ghost" type="button">ניקוי בחירה</button>
+      </div>
       <div id="library" class="tab grid" hidden></div>
       <div id="archive" class="tab" hidden></div>
       <div id="spend" class="tab" hidden></div>

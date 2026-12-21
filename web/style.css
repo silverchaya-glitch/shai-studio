@@ -445,3 +445,14 @@ dialog.composer { width: 100vw; max-width: none; height: 100vh; max-height: none
 .cmp-pickbar { margin: 6px 0; }
 .cmp-pickbar button { width: 100%; }
 .cmp-pool-head { font-size: 12px; font-weight: 700; color: var(--muted, #666); padding: 6px 2px 2px; flex: none; }
+
+/* Labels: tags on files, and the multi-select bar of the library. */
+.tile-pick { position: absolute; top: 10px; inset-inline-start: 50px; z-index: 2; width: 26px; height: 26px; cursor: pointer; accent-color: #5b45e0; }
+.tile.picked { outline: 3px solid #5b45e0; outline-offset: -3px; }
+.lbl-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.lbl-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 8px; border-radius: 99px; background: #e8e4ff; color: #3d2fb0; }
+.lbl-chip .lbl-x { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 13px; line-height: 1; }
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; background: #f1eefc; color: #1a1826; }
+.bulk-bar[hidden] { display: none; }
+.bulk-bar input { width: 260px; padding: 6px 10px; }
+.bulk-bar select { padding: 6px 10px; }

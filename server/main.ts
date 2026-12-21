@@ -14,6 +14,7 @@ import { libraryPath, registerAsset } from "./library.ts";
 import { kindOf, mimeFor } from "./media.ts";
 import { MODELS, PRICES_VERIFIED } from "./models.ts";
 import { joinOutputs } from "./join.ts";
+import { addLabels, allLabels, cleanStoredNames, cleanText, parseLabels, removeLabel } from "./labels.ts";
 import { spawnSync } from "node:child_process";
 import { findFfprobe, shiftSplit, splitOutput } from "./split.ts";
 import { balances, checkFal, keyStatus } from "./providers.ts";
@@ -62,6 +63,7 @@ const publicAsset = (a: AssetRow) => ({
 
 const publicJob = (j: JobRow) => ({
   ...j,
+  labels: parseLabels(j.labels),
   params: JSON.parse(j.params),
   refs: (JSON.parse(j.refs) as string[]).map((id) => getAsset(id)).filter(Boolean).map((a) => publicAsset(a!)),
   outputs: (JSON.parse(j.outputs ?? "[]") as { path: string; kind: string }[]).map((o) => ({ ...o, url: `/library/${o.path.split(path.sep).map(encodeURIComponent).join("/")}${j.model === "join" && j.finished_at ? `?v=${Date.parse(j.finished_at)}` : ""}` })),
@@ -215,7 +217,9 @@ route("GET", /^\/api\/jobs$/, (_req, _res, _p, url) => {
   const model = url.searchParams.get("model");
   if (model) (where.push("model = ?"), args.push(model));
   const q = url.searchParams.get("q");
-  if (q) (where.push("(prompt LIKE ? OR title LIKE ?)"), args.push(`%${q}%`, `%${q}%`));
+  if (q) (where.push("(prompt LIKE ? OR title LIKE ? OR (json_valid(jobs.labels) AND EXISTS (SELECT 1 FROM json_each(jobs.labels) WHERE value LIKE ?)))"), args.push(`%${q}%`, `%${q}%`, `%${q}%`));
+  const label = url.searchParams.get("label");
+  if (label) (where.push("(json_valid(jobs.labels) AND EXISTS (SELECT 1 FROM json_each(jobs.labels) WHERE value = ?))"), args.push(label));
   const limit = Math.min(Number(url.searchParams.get("limit") || 60), 500);
   const rows = db
     .prepare(`SELECT * FROM jobs ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY ${starredOnly ? "star_order ASC, created_at ASC" : "created_at DESC"} LIMIT ?`)
@@ -335,7 +339,7 @@ route("POST", /^\/api\/jobs\/([\w-]+)\/rename$/, async (req, _res, [id]) => {
   const j = getJob(id);
   if (!j) throw new HttpError(404, "Not found");
   const body = (await readJsonBody(req)) as { title?: string; cascade?: boolean };
-  const title = String(body.title ?? "").trim().slice(0, 200);
+  const title = [...cleanText(body.title)].slice(0, 200).join("");
   // The name the split parts were built from: the title, else the file's own name.
   const baseName = (job: JobRow, index = 0) => {
     const o = (JSON.parse(job.outputs ?? "[]") as { path: string }[])[index];
@@ -359,6 +363,19 @@ route("POST", /^\/api\/jobs\/([\w-]+)\/rename$/, async (req, _res, [id]) => {
   }
   return { ok: true };
 });
+
+// Labels: tags on files (not names). Adding keeps the existing ones; removing drops one label from the given files.
+const idList = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 1000) : []);
+route("POST", /^\/api\/jobs\/labels$/, async (req) => {
+  const body = (await readJsonBody(req)) as { ids?: unknown; add?: unknown };
+  const add = Array.isArray(body.add) ? body.add : [body.add];
+  return { changed: addLabels(idList(body.ids), add) };
+});
+route("POST", /^\/api\/jobs\/labels\/remove$/, async (req) => {
+  const body = (await readJsonBody(req)) as { ids?: unknown; label?: unknown };
+  return { changed: removeLabel(idList(body.ids), body.label) };
+});
+route("GET", /^\/api\/labels$/, () => ({ labels: allLabels() }));
 
 // Delete removes the output files from the library. The job row stays (hidden) so monthly spend stays accurate.
 route("POST", /^\/api\/jobs\/([\w-]+)\/delete$/, (_req, _res, [id]) => {
@@ -530,6 +547,7 @@ function listen() {
   }
 }
 
+cleanStoredNames();
 startWorker();
 if (!config.mock) startBackups();
 listen();

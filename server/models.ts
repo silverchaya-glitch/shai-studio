@@ -78,7 +78,7 @@ const SEEDANCE_RATES = {
 
 const seedanceParams: ParamSpec[] = [
   { key: "resolution", label: "Resolution", type: "select", options: ["480p", "720p", "1080p"], default: "1080p" },
-  { key: "ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9", "adaptive"], default: "9:16" },
+  { key: "ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9", "adaptive"], default: "16:9" },
   { key: "duration", label: "Seconds", type: "number", min: 4, max: 30, default: 5 },
   { key: "generate_audio", label: "Audio", type: "boolean", default: true },
   {
@@ -369,7 +369,7 @@ const magi2: ModelDef = {
   provider: "evolink",
   refs: { image: 10, video: 5, audio: 5 },
   params: [
-    { key: "ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"], default: "9:16" },
+    { key: "ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"], default: "16:9" },
     { key: "duration", label: "Seconds", type: "number", min: 4, max: 30, default: 5 },
     { key: "generate_audio", label: "Audio", type: "boolean", default: true },
     {
@@ -730,7 +730,7 @@ const klingV3: ModelDef = {
   frames: "always",
   params: [
     { key: "duration", label: "Seconds", type: "number", min: 3, max: 15, default: 5 },
-    { key: "aspect_ratio", label: "Aspect (text only)", type: "select", options: ["9:16", "16:9", "1:1"], default: "9:16" },
+    { key: "aspect_ratio", label: "Aspect (text only)", type: "select", options: ["9:16", "16:9", "1:1"], default: "16:9" },
     { key: "generate_audio", label: "Audio", type: "boolean", default: true },
   ],
   note: "Add a start frame, and optionally an end frame — Kling animates from one to the other. No images = text to video.",
@@ -767,7 +767,7 @@ const minimax: ModelDef = {
     { key: "tier", label: "Tier", type: "select", options: ["max", "turbo"], default: "max", help: "turbo = half price, no reference mode" },
     { key: "resolution", label: "Resolution", type: "select", options: ["480P", "768P", "1080P"], default: "1080P" },
     { key: "duration", label: "Seconds", type: "number", min: 5, max: 15, default: 5 },
-    { key: "aspect_ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"], default: "9:16" },
+    { key: "aspect_ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"], default: "16:9" },
     {
       key: "image_role",
       label: "Images as",
@@ -906,7 +906,7 @@ const grok: ModelDef = {
   refs: { image: 7 },
   params: [
     { key: "resolution", label: "Resolution", type: "select", options: ["480p", "720p", "1080p"], default: "720p", help: "reference mode: 480p or 720p only" },
-    { key: "ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2"], default: "9:16", help: "frame modes follow the image" },
+    { key: "ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2"], default: "16:9", help: "frame modes follow the image" },
     { key: "duration", label: "Seconds", type: "number", min: 1, max: 15, default: 6 },
     { key: "generate_audio", label: "Audio", type: "boolean", default: true },
     {
@@ -1005,7 +1005,7 @@ const happywan: ModelDef = {
   refs: { image: 50, video: 10, audio: 10 },
   params: [
     { key: "resolution", label: "Resolution", type: "select", options: ["480P", "720P", "1080P"], default: "720P" },
-    { key: "ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9", "adaptive"], default: "9:16", help: "frame, extend and edit modes always follow the input" },
+    { key: "ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9", "adaptive"], default: "16:9", help: "frame, extend and edit modes always follow the input" },
     { key: "duration", label: "Seconds", type: "number", min: 2, max: 45, default: 5, help: "ignored in edit mode (keeps the video's length)" },
     { key: "generate_audio", label: "Audio", type: "boolean", default: true },
     {
@@ -1111,7 +1111,7 @@ const flux31: ModelDef = {
   params: [
     { key: "mode", label: "Mode", type: "select", options: ["quality", "fast"], default: "quality", help: "fast = quicker and cheaper, good for drafts" },
     { key: "resolution", label: "Resolution", type: "select", options: ["hd", "fhd", "qhd", "uhd"], default: "fhd", help: "hd 720p · fhd 1080p · qhd 1440p · uhd 4K" },
-    { key: "ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9", "2:1", "9:21", "auto"], default: "9:16" },
+    { key: "ratio", label: "Aspect", type: "select", options: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9", "2:1", "9:21", "auto"], default: "16:9" },
     { key: "duration", label: "Seconds", type: "number", min: 5, max: 20, default: 6 },
     {
       key: "image_role",

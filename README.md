@@ -4,6 +4,14 @@
 
 - **שי ברק** – עורך וידאו ב-AI. בניית המערכת.
 - **חיה סילבר** – פיתוח AI, אוטומציה עסקית, וואטסאפ למייל. שיפורים ושדרוגים.
+  - ממשק בעברית וכיוון מימין לשמאל
+  - ערכת צבעים בהירה
+  - חלונית מודלים מסודרת: לשוניות (וידאו / תמונה / קול / כלים) וכרטיסיות מודל
+  - ארכיון, מחיקה ושינוי שם לקבצים
+  - פיצול קובץ בשנייה נבחרת
+  - חיבור קליפים זה אחר זה
+  - מקש רווח לעצירה והמשך בנגן
+  - שירות קבוע שעולה לבד
 
 Personal, local AI image/video studio. Direct provider APIs instead of Higgsfield: see the price before every run, hard monthly cap, job queue, and every result saved automatically to a local library.
 

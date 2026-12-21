@@ -1131,7 +1131,7 @@ async function openComposer(opts = {}) {
     const head = (t) => `<div class="cmp-pool-head">${t}</div>`;
     const scroll = $("#cmpPool").scrollTop;
     $("#cmpPool").innerHTML = files.length ? files.map((f, n) => `${n === 0 && nIn ? head(`בציר (${nIn})`) : ""}${n === nIn && nIn && files.length > nIn ? head("שאר הקבצים") : ""}
-      <div class="cmp-pool-item" draggable="true" data-n="${n}" title="${esc(nameOf(f))}">
+      <div class="cmp-pool-item" draggable="true" data-n="${n}" title="${esc(nameOf(f))} — לחיצה: צפייה בגדול">
         <input type="checkbox" class="cmp-pick" data-pick="${n}" data-job="${f.j.id}" data-idx="${f.i}" aria-label="סימון V" title="V — מופיע בציר. בלי V — לא בציר.">
         <video src="${f.o.url}#t=0.1" preload="metadata" muted data-nospace title="${esc(nameOf(f))}"></video>
         <span class="cmp-pool-name" dir="auto" title="${esc(nameOf(f))}">${isStar(f.j) ? "★ " : ""}${esc(nameOf(f))}</span>
@@ -1143,6 +1143,14 @@ async function openComposer(opts = {}) {
       el.ondragstart = (e) => { drag = { from: "pool", jobId: f.j.id, index: f.i }; e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", "pool"); };
       el.ondragend = () => { drag = null; clearMarks(); };
       el.querySelector("[data-pick]").onchange = (e) => togglePick(e.target);
+      el.onclick = (e) => { // a click on the row (not on a button or the V box) shows the file big, in the main player
+        if (e.target.closest("button, input, a")) return;
+        stopPlay();
+        player.dataset.src = f.o.url; player.src = f.o.url;
+        player.play().catch(() => {});
+        $("#cmpNow").textContent = `צפייה: ${nameOf(f)}`;
+        player.scrollIntoView({ block: "nearest" });
+      };
       el.querySelector("[data-pren]").onclick = () => renameFrom({ jobId: f.j.id });
       el.querySelector("[data-psplit]").onclick = () => { leaveToSplit(f.j.id); };
     });

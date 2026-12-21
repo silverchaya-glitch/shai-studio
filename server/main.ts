@@ -14,6 +14,7 @@ import { libraryPath, registerAsset } from "./library.ts";
 import { kindOf, mimeFor } from "./media.ts";
 import { MODELS, PRICES_VERIFIED } from "./models.ts";
 import { joinOutputs } from "./join.ts";
+import { createProject, deleteProject, duplicateProject, getProject, listProjects, markJoined, publicProject, updateProject } from "./projects.ts";
 import { addLabels, allLabels, cleanStoredNames, cleanText, parseLabels, removeLabel } from "./labels.ts";
 import { spawnSync } from "node:child_process";
 import { findFfprobe, shiftSplit, splitOutput } from "./split.ts";
@@ -300,9 +301,11 @@ route("POST", /^\/api\/split\/shift$/, async (req) => {
 
 // Join: appends finished video outputs one after another (no transitions) into a new file.
 route("POST", /^\/api\/join$/, async (req) => {
-  const { items, title, replaceId } = (await readJsonBody(req)) as { items: { jobId: string; index: number; trimStart?: number; trimEnd?: number }[]; title?: string; replaceId?: string };
+  const { items, title, replaceId, projectId } = (await readJsonBody(req)) as { items: { jobId: string; index: number; trimStart?: number; trimEnd?: number }[]; title?: string; replaceId?: string; projectId?: string };
   try {
-    return publicJob(await joinOutputs(Array.isArray(items) ? items : [], title, replaceId));
+    const joined = await joinOutputs(Array.isArray(items) ? items : [], title, replaceId);
+    try { if (projectId && getProject(projectId)) markJoined(projectId, joined.id); } catch { /* bookkeeping only: the file exists, so the join must not look failed */ } // the project stays, marked as joined
+    return publicJob(joined);
   } catch (e: any) {
     throw new HttpError(400, e.message);
   }
@@ -361,6 +364,32 @@ route("POST", /^\/api\/jobs\/([\w-]+)\/rename$/, async (req, _res, [id]) => {
     };
     walk(id, oldName, newName);
   }
+  return { ok: true };
+});
+
+// Projects: named, saved arrangements of the composer. They keep references to library files, and stay after a join.
+route("GET", /^\/api\/projects$/, () => ({ projects: listProjects() }));
+route("POST", /^\/api\/projects$/, async (req) => {
+  const body = (await readJsonBody(req)) as { name?: unknown; seq?: unknown; fileName?: unknown; label?: unknown; from?: unknown };
+  if (typeof body.from === "string") { // duplicate
+    const d = duplicateProject(body.from);
+    if (!d) throw new HttpError(404, "Not found");
+    return publicProject(d, true);
+  }
+  return publicProject(createProject(body), true);
+});
+route("GET", /^\/api\/projects\/([\w-]+)$/, (_req, _res, [id]) => {
+  const r = getProject(id);
+  if (!r) throw new HttpError(404, "Not found");
+  return publicProject(r, true);
+});
+route("PUT", /^\/api\/projects\/([\w-]+)$/, async (req, _res, [id]) => {
+  const r = updateProject(id, (await readJsonBody(req)) as { name?: unknown; seq?: unknown; fileName?: unknown });
+  if (!r) throw new HttpError(404, "Not found");
+  return publicProject(r);
+});
+route("DELETE", /^\/api\/projects\/([\w-]+)$/, (_req, _res, [id]) => {
+  if (!deleteProject(id)) throw new HttpError(404, "Not found"); // the joined file, if any, is not touched
   return { ok: true };
 });
 

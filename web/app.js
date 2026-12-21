@@ -388,8 +388,8 @@ function showError(msg) {
 
 // ---------------- navigation: every screen has its own address (#...) so Back and Refresh work ----------------
 // #queue #library #archive #spend | #file-<id> | #join, #join-add-<id>, #join-edit-<id> | #split, #split-<id> | #keys
-const ROUTED = ["detail", "composer", "split", "keysDlg"].map((id) => $(`#${id}`));
-const dlgHash = (dlg) => dlg.id === "detail" ? `#file-${dlg.dataset.job}` : dlg.id === "composer" ? (dlg.dataset.route || "#join") : dlg.id === "split" ? (dlg.dataset.route || "#split") : "#keys";
+const ROUTED = ["detail", "composer", "split", "keysDlg", "projectsDlg"].map((id) => $(`#${id}`));
+const dlgHash = (dlg) => dlg.id === "detail" ? `#file-${dlg.dataset.job}` : dlg.id === "composer" ? (dlg.dataset.route || "#join") : dlg.id === "split" ? (dlg.dataset.route || "#split") : dlg.id === "projectsDlg" ? "#projects" : "#keys";
 // A new history entry for a screen that was opened from inside the app (state.app marks entries made here).
 function pushHash(hash) { if (location.hash !== hash) history.pushState({ app: true }, "", hash); }
 function pushRoute(dlg) { pushHash(dlgHash(dlg)); }
@@ -412,7 +412,7 @@ function applyTab(tab) {
   if (tab === "spend") loadSpend();
   else { loadJobs.sig = null; renderJobs(); loadJobs(); }
 }
-document.querySelectorAll(".tabs > button").forEach((b) => (b.onclick = () => (b.dataset.tab === "compose" ? openComposer().catch((e) => alert(e.message)) : switchTab(b.dataset.tab))));
+document.querySelectorAll(".tabs > button").forEach((b) => (b.onclick = () => (b.dataset.tab === "compose" ? openProjects().catch((e) => alert(e.message)) : switchTab(b.dataset.tab))));
 
 // Applies the address in the bar: shows that tab / screen and closes screens that do not belong to it.
 let routeTimer = null;
@@ -425,6 +425,8 @@ async function route() {
   if (!state.models.length) return; // still booting; boot() calls route() again
   try {
     if ((m = h.match(/^#file-(.+)$/))) { if (!$("#detail").open) await openDetail(m[1]); }
+    else if (h === "#projects") { if (!$("#projectsDlg").open) await openProjects(); }
+    else if ((m = h.match(/^#project-(.+)$/))) { if (!$("#composer").open) await openComposer({ project: await api(`/api/projects/${m[1]}`) }); }
     else if (h === "#join") { if (!$("#composer").open) await openComposer(); }
     else if ((m = h.match(/^#join-add-(.+)$/))) { if (!$("#composer").open) await openComposer({ preselect: m[1] }); }
     else if ((m = h.match(/^#join-edit-(.+)$/))) { if (!$("#composer").open) await openComposer({ edit: await api(`/api/jobs/${m[1]}`) }); }
@@ -792,6 +794,7 @@ async function openComposer(opts = {}) {
   const isStar = (j) => !!j.starred || /[★*]/.test(j.title || ""); // a star in the name counts like a marked star
   const byName = [...all.values()].filter((j) => !j.starred && !j.archived && /[★*]/.test(j.title || "")); // listed in the side pool only; they join the timeline only when ticked V
   const edit = opts.edit || null; // a joined file whose order is being edited
+  const project = opts.project || null; // a saved project: { id, name, state: { seq, name } }; its arrangement lives in the project, not in the draft
   let view = "timeline";
   try { view = localStorage.getItem("studio.cmpView") === "list" ? "list" : "timeline"; } catch {}
   let uid = 0;
@@ -803,14 +806,19 @@ async function openComposer(opts = {}) {
       if (!all.has(src.jobId)) { try { all.set(src.jobId, await api(`/api/jobs/${src.jobId}`)); } catch { /* shown as missing */ } }
       seq.push(mk(src.jobId, src.index, src.trimStart || 0, src.trimEnd || 0));
     }
+  } else if (project) {
+    for (const src of project.state.seq || []) {
+      if (!all.has(src.jobId)) { try { all.set(src.jobId, await api(`/api/jobs/${src.jobId}`)); } catch { /* shown as missing */ } }
+      seq.push(mk(src.jobId, src.index, src.trimStart || 0, src.trimEnd || 0));
+    }
   } else if (opts.preselect && all.get(opts.preselect)) {
     const f = videosOf(all.get(opts.preselect))[0];
     if (f) seq.push(mk(f.j.id, f.i));
   } else {
     seq = starred.flatMap((j) => videosOf(j).map(({ i }) => mk(j.id, i)));
   }
-  let draftName = null;
-  try { // restore the saved arrangement (kept on the server, so it survives reloads)
+  let draftName = project ? project.state.name || "" : null;
+  if (!project) try { // restore the saved arrangement (kept on the server, so it survives reloads)
     const d = (await api(`/api/composer-draft?edit=${encodeURIComponent(edit ? edit.id : "")}`)).draft;
     if (d && !opts.preselect && Array.isArray(d.seq)) {
       seq = d.seq.filter((x) => all.has(x.jobId)).map((x) => mk(x.jobId, x.index, x.trimStart || 0, x.trimEnd || 0));
@@ -829,7 +837,14 @@ async function openComposer(opts = {}) {
   }
   let saveTimer = null;
   const draftBody = (draft) => JSON.stringify({ edit: edit ? edit.id : null, draft });
-  const flushDraft = (draft) => { clearTimeout(saveTimer); saveTimer = null; try { fetch("/api/composer-draft", { method: "POST", headers: { "X-Studio": "1", "Content-Type": "application/json" }, body: draftBody(draft), keepalive: true }).catch(() => {}); } catch {} };
+  const flushDraft = (draft) => {
+    clearTimeout(saveTimer); saveTimer = null;
+    if (project) { // a project keeps its arrangement for good: never cleared, also not after a join
+      if (draft) try { fetch(`/api/projects/${project.id}`, { method: "PUT", headers: { "X-Studio": "1", "Content-Type": "application/json" }, body: JSON.stringify({ seq: draft.seq, fileName: draft.name, name: $("#cmpProjName")?.value }), keepalive: true }).catch(() => {}); } catch {}
+      return;
+    }
+    try { fetch("/api/composer-draft", { method: "POST", headers: { "X-Studio": "1", "Content-Type": "application/json" }, body: draftBody(draft), keepalive: true }).catch(() => {}); } catch {}
+  };
   const saveDraft = (now) => {
     if (built) return;
     clearTimeout(saveTimer);
@@ -868,13 +883,15 @@ async function openComposer(opts = {}) {
   dlg.innerHTML = `
     <div class="cmp" data-view="${view}">
       <div class="cmp-head">
-        <h2>${edit ? `עריכת חיבור: ${esc(edit.title || "")}` : "חיבור קבצים"}</h2>
+        <h2>${edit ? `עריכת חיבור: ${esc(edit.title || "")}` : project ? `פרויקט <input id="cmpProjName" class="cmp-projname" type="text" value="${esc(project.name)}" aria-label="שם הפרויקט" title="שם הפרויקט (לא שם הקובץ שיווצר)">` : "חיבור קבצים"}</h2>
         <span id="cmpTotals" class="cmp-totals"></span>
         <div class="cmp-toggle" role="group" aria-label="תצוגה">
           <button type="button" data-view="timeline" title="הקליפים בשורה אחת, כמו בתוכנת עריכה">ציר זמן</button>
           <button type="button" data-view="list" title="רשימה ממוספרת וברורה">רשימה</button>
         </div>
         <div class="cmp-head-actions">
+          ${edit ? "" : `<button class="ghost" id="cmpSaveAs" type="button" title="${project ? "יוצר עותק של הסידור הנוכחי כפרויקט חדש. הפרויקט הזה נשמר אוטומטית עם כל שינוי" : "שומר את הסידור כפרויקט בשם, כדי לחזור אליו אחר כך"}">${project ? "שמירת עותק בשם" : "שמירה כפרויקט"}</button>`}
+          ${project ? `<button class="ghost" id="cmpProjList" type="button">הפרויקטים שלי</button>` : ""}
           <button class="ghost" id="cmpUndo" type="button" title="ביטול הפעולה האחרונה בסידור (Ctrl+Z)">↶ ביטול</button>
           <button class="ghost" id="cmpSplit" type="button" title="פיצול הקליפ הנבחר לשני קבצים (או בחירת קובץ לפיצול)">פיצול</button>
           <button class="ghost" id="cmpClose" type="button" aria-label="חזרה">→ חזרה</button>
@@ -955,7 +972,7 @@ async function openComposer(opts = {}) {
     else { player.dataset.src = f.o.url; player.src = f.o.url; player.onloadedmetadata = () => { player.onloadedmetadata = null; go(); }; }
   };
   const moveClip = (n, d) => { if (n + d < 0 || n + d >= seq.length) return; remember(); [seq[n], seq[n + d]] = [seq[n + d], seq[n]]; if (sel === n) sel = n + d; stopPlay(); renderSeq(); };
-  const leaveToSplit = (jobId) => { saveDraft(true); splitReturn = { edit, splits: [] }; quietClose(dlg); openSplit(jobId).catch((e) => alert(e.message)); };
+  const leaveToSplit = (jobId) => { saveDraft(true); splitReturn = { edit, splits: [], project: project && { ...project, state: { seq: items(), name: $("#cmpName")?.value ?? "" } } }; quietClose(dlg); openSplit(jobId).catch((e) => alert(e.message)); };
   const splitFrom = (it) => { if (it) leaveToSplit(it.jobId); };
   const renameFrom = async (it) => {
     const j = it && all.get(it.jobId); if (!j) return;
@@ -1173,7 +1190,8 @@ async function openComposer(opts = {}) {
     btn.textContent = "מחבר… (זה יכול לקחת כמה דקות)";
     showErr("");
     try {
-      await api("/api/join", { method: "POST", body: { items: items(), title: $("#cmpName").value, replaceId } });
+      if (project) await api(`/api/projects/${project.id}`, { method: "PUT", body: { seq: items(), fileName: $("#cmpName").value } }); // the project stores exactly what is being joined
+      await api("/api/join", { method: "POST", body: { items: items(), title: $("#cmpName").value, replaceId, projectId: project?.id } });
       built = true;
       flushDraft(null);
       dlg.close();
@@ -1189,6 +1207,20 @@ async function openComposer(opts = {}) {
   $("#cmpNew").onclick = (e) => build(e.currentTarget);
   if ($("#cmpUpdate")) $("#cmpUpdate").onclick = (e) => build(e.currentTarget, edit.id);
   $("#cmpUndo").onclick = doUndo;
+  if ($("#cmpSaveAs")) $("#cmpSaveAs").onclick = async () => {
+    const name = prompt("שם לפרויקט:", project ? `${project.name} (עותק)` : "");
+    if (name == null) return;
+    try {
+      const p = await api("/api/projects", { method: "POST", body: { name, seq: items(), fileName: $("#cmpName").value } });
+      saveDraft(true);
+      quietClose(dlg);
+      openComposer({ project: p }).catch((e) => alert(e.message));
+    } catch (e) { showErr(e.message); }
+  };
+  if ($("#cmpProjList")) $("#cmpProjList").onclick = () => { saveDraft(true); quietClose(dlg); openProjects().catch((e) => alert(e.message)); };
+  if ($("#cmpProjName")) $("#cmpProjName").onchange = async (e) => {
+    try { const p = await api(`/api/projects/${project.id}`, { method: "PUT", body: { name: e.target.value } }); project.name = p.name; e.target.value = p.name; } catch (err) { showErr(err.message); }
+  };
   $("#cmpClose").onclick = () => dlg.close();
   if (draftName !== null) $("#cmpName").value = draftName;
   $("#cmpName").addEventListener("input", () => { if (!built) saveDraft(); });
@@ -1201,11 +1233,63 @@ async function openComposer(opts = {}) {
   renderPool();
   refreshTotals();
   syncButtons();
-  dlg.dataset.route = edit ? `#join-edit-${edit.id}` : opts.preselect ? `#join-add-${opts.preselect}` : "#join";
+  dlg.dataset.route = project ? `#project-${project.id}` : edit ? `#join-edit-${edit.id}` : opts.preselect ? `#join-add-${opts.preselect}` : "#join";
   dlg.showModal();
   pushRoute(dlg);
 }
-$("#joinBtn").onclick = () => openComposer().catch((e) => alert(e.message));
+// ---------------- projects ----------------
+// The entry to the composer: saved projects (each its own film), a project made from a label, or the quick starred arrangement.
+async function openProjects() {
+  const dlg = $("#projectsDlg");
+  const [{ projects }, { labels }] = await Promise.all([api("/api/projects"), api("/api/labels")]);
+  const when = (t) => new Date(t).toLocaleString("he-IL");
+  dlg.innerHTML = `
+    <button class="close-x" id="projX" aria-label="סגירה">×</button>
+    <div class="body">
+      <h2>פרויקטי חיבור</h2>
+      <p class="note">פרויקט הוא סרט אחד שמורכב מכמה קבצים מהספרייה. הסידור נשמר אוטומטית ונשאר גם אחרי החיבור, כך שאפשר לחזור ולשנות.</p>
+      <div class="proj-new">
+        <input id="projName" type="text" placeholder="שם לפרויקט חדש" aria-label="שם הפרויקט">
+        <button class="primary" id="projNew" type="button">פרויקט חדש</button>
+      </div>
+      ${labels.length ? `<div class="proj-new">
+        <select id="projLabel" aria-label="תווית">${labels.map((l) => `<option value="${esc(l.label)}">${esc(l.label)} (${l.count})</option>`).join("")}</select>
+        <button class="ghost" id="projFromLabel" type="button" title="יוצר פרויקט מכל קבצי הווידאו עם התווית, לפי סדר היצירה">פרויקט מתווית</button>
+      </div>` : ""}
+      <div class="proj-list">
+        ${projects.map((p) => `
+          <div class="proj-row" data-id="${p.id}">
+            <div class="proj-main" data-open="${p.id}"><b dir="auto">${esc(p.name)}</b><span class="proj-meta">${p.count} קליפים · עודכן ${esc(when(p.updated_at))}${p.joinedJobId ? ` · <a href="#file-${p.joinedJobId}" title="פתיחת הקובץ שנוצר מהחיבור האחרון">חובר ✓</a>` : ""}</span></div>
+            <button class="ghost" data-open="${p.id}" type="button">פתיחה</button>
+            <button class="ghost" data-dup="${p.id}" type="button">שכפול</button>
+            <button class="ghost" data-del="${p.id}" data-name="${esc(p.name)}" type="button">מחיקה</button>
+          </div>`).join("") || `<div class="empty">אין עדיין פרויקטים.</div>`}
+      </div>
+      <div class="actions"><button class="ghost" id="projQuick" type="button" title="הסידור הרגיל לפי הקבצים שסומנו בכוכב">חיבור מהיר (לפי כוכבים)</button></div>
+    </div>`;
+  const go = (project) => { quietClose(dlg); openComposer({ project }).catch((e) => alert(e.message)); };
+  let creating = false;
+  const create = async (body) => {
+    if (creating) return;
+    creating = true;
+    try { go(await api("/api/projects", { method: "POST", body })); } catch (e) { creating = false; alert(e.message); }
+  };
+  $("#projX").onclick = () => dlg.close();
+  $("#projNew").onclick = () => create({ name: $("#projName").value });
+  if ($("#projFromLabel")) $("#projFromLabel").onclick = () => create({ label: $("#projLabel").value });
+  $("#projQuick").onclick = () => { quietClose(dlg); openComposer().catch((e) => alert(e.message)); };
+  dlg.querySelectorAll("[data-open]").forEach((el) => (el.onclick = async (e) => {
+    if (e.target.closest("a")) return;
+    try { go(await api(`/api/projects/${el.dataset.open}`)); } catch (err) { alert(err.message); }
+  }));
+  dlg.querySelectorAll("[data-dup]").forEach((b) => (b.onclick = async () => { try { await api("/api/projects", { method: "POST", body: { from: b.dataset.dup } }); openProjects(); } catch (e) { alert(e.message); } }));
+  dlg.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+    if (!confirm(`למחוק את הפרויקט "${b.dataset.name}"? הקובץ שנוצר ממנו, אם יש, לא יימחק.`)) return;
+    try { await api(`/api/projects/${b.dataset.del}`, { method: "DELETE" }); openProjects(); } catch (e) { alert(e.message); }
+  }));
+  if (!dlg.open) { dlg.showModal(); pushRoute(dlg); }
+}
+$("#joinBtn").onclick = () => openProjects().catch((e) => alert(e.message));
 
 // ---------------- split a file ----------------
 
@@ -1770,7 +1854,7 @@ for (const dlg of ROUTED) dlg.addEventListener("close", () => leaveRoute(dlg));
 // a split that was started from the composer returns there, with the new parts in place of the split file
 $("#split").addEventListener("close", () => {
   const back = splitReturn; splitReturn = null;
-  if (back) setTimeout(() => openComposer({ edit: back.edit, splits: back.splits }).catch((e) => alert(e.message)), 0);
+  if (back) setTimeout(() => openComposer({ edit: back.edit, splits: back.splits, project: back.project }).catch((e) => alert(e.message)), 0);
 });
 
 // ---------------- boot ----------------

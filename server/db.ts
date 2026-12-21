@@ -43,6 +43,14 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS jobs_month ON jobs(month);
   CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status);
   CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    state TEXT NOT NULL,           -- JSON: { seq: [{ jobId, index, trimStart, trimEnd }], name }
+    joined_job_id TEXT,            -- the file the last successful join produced
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 // The owner's own text (usually Hebrew) that the prompt assistant rewrote into this job's prompt.

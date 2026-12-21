@@ -220,7 +220,8 @@ route("GET", /^\/api\/jobs$/, (_req, _res, _p, url) => {
   const q = url.searchParams.get("q");
   if (q) (where.push("(prompt LIKE ? OR title LIKE ? OR (json_valid(jobs.labels) AND EXISTS (SELECT 1 FROM json_each(jobs.labels) WHERE value LIKE ?)))"), args.push(`%${q}%`, `%${q}%`, `%${q}%`));
   const label = url.searchParams.get("label");
-  if (label) (where.push("(json_valid(jobs.labels) AND EXISTS (SELECT 1 FROM json_each(jobs.labels) WHERE value = ?))"), args.push(label));
+  if (url.searchParams.get("nolabel") === "1") where.push("(jobs.labels IS NULL OR NOT json_valid(jobs.labels) OR json_array_length(jobs.labels) = 0)");
+  else if (label) (where.push("(json_valid(jobs.labels) AND EXISTS (SELECT 1 FROM json_each(jobs.labels) WHERE value = ?))"), args.push(label));
   const limit = Math.min(Number(url.searchParams.get("limit") || 60), 500);
   const rows = db
     .prepare(`SELECT * FROM jobs ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY ${starredOnly ? "star_order ASC, created_at ASC" : "created_at DESC"} LIMIT ?`)

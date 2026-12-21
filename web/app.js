@@ -598,14 +598,15 @@ function renderBulk() {
   const present = [...new Set(state.jobs.filter((j) => state.picked.has(j.id)).flatMap((j) => j.labels || []))];
   $("#bulkRemoveSel").innerHTML = `<option value="">הסרת תווית…</option>` + present.map((l) => `<option>${esc(l)}</option>`).join("");
 }
+const NO_LABEL = "\u0001none"; // control chars are stripped from real labels, so no label can collide
 async function loadLabels() {
   try {
     const { labels } = await api("/api/labels");
     state.labelList = labels;
     $("#labelList").innerHTML = labels.map((l) => `<option value="${esc(l.label)}"></option>`).join("");
     const cur = $("#filterLabel").value;
-    $("#filterLabel").innerHTML = `<option value="">כל התוויות</option>` + labels.map((l) => `<option value="${esc(l.label)}">${esc(l.label)} (${l.count})</option>`).join("");
-    $("#filterLabel").value = labels.some((l) => l.label === cur) ? cur : "";
+    $("#filterLabel").innerHTML = `<option value="">כל התוויות</option><option value="${NO_LABEL}">ללא תווית בכלל</option>` + labels.map((l) => `<option value="${esc(l.label)}">${esc(l.label)} (${l.count})</option>`).join("");
+    $("#filterLabel").value = cur === NO_LABEL || labels.some((l) => l.label === cur) ? cur : "";
   } catch { /* the list is a convenience; the rest keeps working */ }
 }
 async function labelsChanged() { await loadLabels(); loadJobs.sig = null; await loadJobs(); renderBulk(); } // labels first: the filter may reset
@@ -630,7 +631,8 @@ document.addEventListener("click", async (e) => {
 
 async function loadJobs() {
   const qs = new URLSearchParams({ limit: "200" });
-  if ($("#filterLabel").value) qs.set("label", $("#filterLabel").value);
+  if ($("#filterLabel").value === NO_LABEL) qs.set("nolabel", "1");
+  else if ($("#filterLabel").value) qs.set("label", $("#filterLabel").value);
   if ($("#filterModel").value) qs.set("model", $("#filterModel").value);
   if ($("#search").value) qs.set("q", $("#search").value);
   if (state.tab === "archive") qs.set("archived", "1");

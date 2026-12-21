@@ -95,6 +95,8 @@ Reading local file paths and viewing the links stay local-only.
 
 ## Remote server: open Studio in your own browser (SSH tunnel)
 
+Hebrew illustrated guide: [docs/shai-studio-ssh-tunnel.png](docs/shai-studio-ssh-tunnel.png)
+
 If Studio runs on a remote server (e.g. a VPS), you don't need to open any port to the internet.
 Create an SSH tunnel **from your own computer** and use the browser locally. The server keeps listening on `127.0.0.1` only, which is the safest setup.
 

@@ -1,5 +1,10 @@
 # Shai Studio
 
+## קרדיט / Credits
+
+- **שי ברק** – עורך וידאו ב-AI. בניית המערכת.
+- **חיה סילבר** – פיתוח AI, אוטומציה עסקית, וואטסאפ למייל. שיפורים ושדרוגים.
+
 Personal, local AI image/video studio. Direct provider APIs instead of Higgsfield: see the price before every run, hard monthly cap, job queue, and every result saved automatically to a local library.
 
 ## Set up your own copy (no installation)

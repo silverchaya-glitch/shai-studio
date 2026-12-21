@@ -2,6 +2,8 @@
   "name": "shai-studio",
   "version": "0.1.0",
   "private": true,
+  "author": "שי ברק",
+  "contributors": ["חיה סילבר"],
   "description": "Shai Studio — personal local AI image/video generation studio (direct provider APIs).",
   "type": "module",
   "engines": {

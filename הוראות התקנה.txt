@@ -38,4 +38,4 @@ Shai Studio - הוראות התקנה
 אחר כך פתחו בדפדפן http://localhost:4477
 לסיום: Ctrl+C בחלון ה-CMD.
 
-מדריך מצולם בעברית: docs/shai-studio-ssh-tunnel.png
+מדריך מצולם בעברית: shai-studio-ssh-tunnel.png

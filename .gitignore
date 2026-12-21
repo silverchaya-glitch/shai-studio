@@ -1,0 +1,11 @@
+# סודות — לעולם לא לגיטהאב
+env
+.env
+.env.*
+!.env.example
+
+# קבצים בינאריים שהורדו (ffmpeg/ffprobe)
+.runtime/
+
+node_modules/
+*.log

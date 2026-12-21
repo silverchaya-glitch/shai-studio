@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shai Studio</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/logo.svg" alt="" class="logo">
+      <span class="wordmark">Shai <em>Studio</em></span>
+      <span id="mockBadge" class="badge warn" hidden>דמו — בלי קריאות API</span>
+    </div>
+    <div class="spend">
+      <span id="spendText">—</span>
+      <div class="bar"><div id="spendBar"></div></div>
+      <button id="capBtn" class="ghost" title="קביעת תקרת הוצאה חודשית">תקרה</button>
+    </div>
+    <div id="keys" class="keys"></div>
+    <button id="keysBtn" class="ghost" title="הוספה או שינוי של מפתחות הספקים">מפתחות</button>
+    <button id="importBtn" class="ghost" title="הוספת קבצי וידאו, אודיו או תמונה מהמחשב לספרייה">ייבוא קבצים</button>
+    <input id="importInput" type="file" multiple hidden accept="video/*,audio/*,image/*">
+    <button id="joinBtn" class="ghost" title="חיבור כמה קבצי וידאו זה אחר זה לקובץ אחד, בלי מעברים">חיבור קבצים</button>
+    <button id="splitBtn" class="ghost" title="פיצול קובץ וידאו או אודיו לשני חלקים בשנייה שתבחרי">פיצול קובץ</button>
+    <button id="backupBtn" class="ghost" hidden></button>
+    <button id="remoteBtn" class="ghost" hidden title="שימוש ב-Shai Studio מהמחשבים האחרים שלך">מכשירים אחרים</button>
+  </header>
+
+  <main class="layout">
+    <section class="panel create">
+      <div class="model-card">
+        <div id="kindTabs" class="kind-tabs" role="tablist"></div>
+        <div id="modelCards" class="model-cards" role="radiogroup" aria-label="מודל"></div>
+        <select id="model" hidden></select>
+        <p id="modelNote" class="note" dir="auto"></p>
+        <div id="modelTags" class="tags"></div>
+      </div>
+
+      <label class="field">
+        <span>פרומפט <label class="inline"><input type="checkbox" id="shotList"> רשימת שוטים (פרומפט בכל שורה)</label></span>
+        <textarea id="prompt" rows="6" dir="auto" placeholder="תארי את השוט (עברית בסדר)… הקלידי @ כדי לבחור רפרנס"></textarea>
+        <div id="mention" class="mention" hidden></div>
+      </label>
+      <div class="assist">
+        <button id="assistBtn" class="ghost" title="כותב מחדש את הבקשה כפרומפט באנגלית שמותאם למודל שנבחר. עולה בערך סנט אחד.">✨ כתיבת פרומפט באנגלית</button>
+        <button id="assistUndo" class="ghost" hidden>↩ חזרה לטקסט שלי</button>
+        <button id="clearPrompt" class="ghost" title="מחיקת כל הטקסט בתיבת הפרומפט">✕ ניקוי</button>
+        <span id="assistNote" class="note"></span>
+      </div>
+
+      <div class="field">
+        <span>רפרנסים <small id="refLimits"></small></span>
+        <div id="drop" class="drop">
+          <div id="refs" class="refs"></div>
+          <div class="drop-hint"><span id="dropText">גררי לכאן תמונות / וידאו / אודיו</span></div>
+          <div class="ref-actions">
+            <label class="ref-btn" title="בחירת קבצים מהמחשב הזה">
+              <span class="ico">⬆</span> העלאה חדשה
+              <input id="fileInput" type="file" multiple hidden accept="image/*,video/*,audio/*">
+            </label>
+            <button type="button" class="ref-btn" id="savedBtn" title="שימוש חוזר במשהו שהעלית קודם">
+              <span class="ico">▦</span> רפרנסים שמורים
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="peopleNote" class="people-note" hidden></div>
+      <div id="params" class="params"></div>
+
+      <div class="row">
+        <label class="field small"><span>וריאציות</span><input id="count" type="number" min="1" max="20" value="1"></label>
+        <label class="inline"><input type="checkbox" id="varySeed" checked> זרע אקראי לכל וריאציה</label>
+      </div>
+
+      <div id="cost" class="cost"></div>
+      <button id="go" class="primary" disabled>יצירה</button>
+      <p id="error" class="error" hidden></p>
+    </section>
+
+    <section class="panel results">
+      <nav class="tabs">
+        <button data-tab="queue" class="active">תור <span id="activeCount" class="count"></span></button>
+        <button data-tab="library">ספרייה</button>
+        <button data-tab="compose">חיבור ★</button>
+        <button data-tab="archive">ארכיון</button>
+        <button data-tab="spend">הוצאות</button>
+        <div class="filters">
+          <select id="filterModel"><option value="">כל המודלים</option></select>
+          <select id="filterKind" aria-label="סוג קובץ"><option value="">כל הסוגים</option><option value="video">וידאו</option><option value="image">תמונה</option><option value="audio">שמע</option></select>
+          <select id="filterOrigin" aria-label="מקור"><option value="">גם וגם</option><option value="source">רק קבצי מקור</option><option value="split">רק פיצול</option></select>
+          <input id="search" type="search" placeholder="חיפוש בפרומפטים">
+        </div>
+      </nav>
+      <div id="queue" class="tab"></div>
+      <div id="library" class="tab grid" hidden></div>
+      <div id="archive" class="tab" hidden></div>
+      <div id="spend" class="tab" hidden></div>
+    </section>
+  </main>
+
+  <dialog id="detail"></dialog>
+  <dialog id="remote" class="remote"></dialog>
+  <dialog id="split" class="remote"></dialog>
+  <dialog id="composer" class="composer"></dialog>
+  <dialog id="keysDlg" class="remote"></dialog>
+  <dialog id="saved" class="saved"></dialog>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

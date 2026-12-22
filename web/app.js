@@ -423,6 +423,7 @@ async function route() {
   let m;
   if (/^#(queue|library|archive|spend)$/.test(h)) return applyTab(h.slice(1));
   if (!state.models.length) return; // still booting; boot() calls route() again
+  if ((splitReturn || composerReturning) && /^#(join|project-)/.test(h)) return; // the split screen is handing back to the composer
   try {
     if ((m = h.match(/^#file-(.+)$/))) { if (!$("#detail").open) await openDetail(m[1]); }
     else if (h === "#projects") { if (!$("#projectsDlg").open) await openProjects(); }
@@ -873,8 +874,10 @@ async function openComposer(opts = {}) {
       if (it.jobId === sp.from) out.push(...sp.parts.map((pj, k) => mk(pj.id, 0, 0, 0, k ? "" : it.transition, it.transitionDur))); // the way in stays on the first part
       else out.push(it);
     }
+    // a file split from the side list was not in the timeline yet: its parts go to the end of it
+    if (!seq.some((it) => it.jobId === sp.from)) out.push(...sp.parts.filter((pj) => pj.outputs[0]?.kind === "video").map((pj) => mk(pj.id, 0)));
     seq = out;
-    for (const pj of sp.parts) if (!all.has(pj.id)) all.set(pj.id, pj);
+    for (const pj of sp.parts) all.set(pj.id, pj);
   }
   let saveTimer = null;
   const draftBody = (draft) => JSON.stringify({ edit: edit ? edit.id : null, draft });
@@ -2051,13 +2054,21 @@ function renderBackup(b) {
   };
 }
 
-for (const dlg of ROUTED) dlg.addEventListener("close", () => leaveRoute(dlg));
-// a split that was started from the composer returns there, with the new parts in place of the split file
+// A split that was started from the composer returns there, with the new parts in the timeline. The composer must be
+// opened once, with the parts: the address router would otherwise open it a second time from the old saved order.
+// Registered before leaveRoute, so that going back happens here and the composer opens only after it.
+let composerReturning = false;
 $("#split").addEventListener("close", () => {
   const back = splitReturn; splitReturn = null;
-  if (back) setTimeout(() => openComposer({ edit: back.edit, splits: back.splits, project: back.project }).catch((e) => alert(e.message)), 0);
+  if (!back) return;
+  const dlg = $("#split");
+  const goBack = location.hash === dlgHash(dlg) && history.state?.app; // closed from inside the split screen
+  dlg.dataset.quiet = "1";
+  composerReturning = true;
+  const open = () => openComposer({ edit: back.edit, splits: back.splits, project: back.project }).catch((e) => alert(e.message)).finally(() => (composerReturning = false));
+  if (goBack) { addEventListener("popstate", open, { once: true }); history.back(); } else setTimeout(open, 0);
 });
-
+for (const dlg of ROUTED) dlg.addEventListener("close", () => leaveRoute(dlg));
 // ---------------- boot ----------------
 
 async function boot() {

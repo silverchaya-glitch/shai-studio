@@ -13,7 +13,7 @@ import { cancelJob, createJobs, planJobs, startWorker } from "./jobs.ts";
 import { libraryPath, registerAsset } from "./library.ts";
 import { kindOf, mimeFor } from "./media.ts";
 import { MODELS, PRICES_VERIFIED } from "./models.ts";
-import { joinOutputs } from "./join.ts";
+import { joinOutputs, previewTransition } from "./join.ts";
 import { createProject, deleteProject, duplicateProject, getProject, listProjects, markJoined, publicProject, updateProject } from "./projects.ts";
 import { addLabels, allLabels, cleanStoredNames, cleanText, parseLabels, removeLabel } from "./labels.ts";
 import { spawnSync } from "node:child_process";
@@ -300,7 +300,7 @@ route("POST", /^\/api\/split\/shift$/, async (req) => {
   }
 });
 
-// Join: appends finished video outputs one after another (no transitions) into a new file.
+// Join: appends finished video outputs one after another (hard cut or transition) into a new file.
 route("POST", /^\/api\/join$/, async (req) => {
   const { items, title, replaceId, projectId } = (await readJsonBody(req)) as { items: { jobId: string; index: number; trimStart?: number; trimEnd?: number }[]; title?: string; replaceId?: string; projectId?: string };
   try {
@@ -310,6 +310,14 @@ route("POST", /^\/api\/join$/, async (req) => {
   } catch (e: any) {
     throw new HttpError(400, e.message);
   }
+});
+
+// A short sample of one transition, played in the composer before joining the whole film.
+route("POST", /^\/api\/join\/preview$/, async (req, res) => {
+  const { items, at } = (await readJsonBody(req)) as { items: { jobId: string; index: number }[]; at: number };
+  const video = await previewTransition(Array.isArray(items) ? items : [], at);
+  res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": video.length });
+  res.end(video);
 });
 
 // Full on-disk path of a job's file(s), for pasting into other programs on this server. Nothing is copied or moved.

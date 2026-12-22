@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
 import { db, getJob, now, type JobRow } from "./db.ts";
 import { cleanText } from "./labels.ts";
+import { cleanTransition } from "./transitions.ts";
 
 // A project is a named, saved arrangement of the composer: which files, in what order, with what trims.
 // It keeps only references to library files (job ids), never copies, and survives a successful join.
-export type ProjectItem = { jobId: string; index: number; trimStart: number; trimEnd: number };
+export type ProjectItem = { jobId: string; index: number; trimStart: number; trimEnd: number; transition?: string; transitionDur?: number };
 export type ProjectRow = { id: string; name: string; state: string; joined_job_id: string | null; created_at: string; updated_at: string };
 
 const MAX_ITEMS = 500; // storage cap only; the join itself refuses more than 60 and says so, so nothing is dropped silently
@@ -19,6 +20,7 @@ export function cleanItems(raw: unknown): ProjectItem[] {
       index: Math.max(0, Math.floor(Number(x.index) || 0)),
       trimStart: Math.max(0, Math.floor(Number(x.trimStart) || 0)),
       trimEnd: Math.max(0, Math.floor(Number(x.trimEnd) || 0)),
+      ...cleanTransition(x),
     }));
 }
 

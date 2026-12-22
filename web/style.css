@@ -469,3 +469,10 @@ dialog.composer { width: 100vw; max-width: none; height: 100vh; max-height: none
 .cmp-projname { font-size: 16px; font-weight: 600; padding: 4px 8px; width: 220px; }
 #projectsDlg h2 { padding-inline-start: 44px; }
 .cmp-pool.over { outline: 2px dashed currentColor; outline-offset: -4px; }
+.cmp-tx { flex: none; align-self: center; min-height: 40px; padding: 0 10px; font-size: 13px; white-space: nowrap; }
+.cmp-tx.on { border-color: #5b46e0; color: #5b46e0; font-weight: 600; }
+.cmp-txdlg { width: min(460px, 92vw); border: 1px solid var(--line); border-radius: 14px; padding: 18px; color: var(--text); background: #fff; }
+.cmp-txdlg h3 { margin: 0 0 12px; }
+.cmp-txdlg video { width: 100%; max-height: 45vh; margin-top: 10px; background: #000; border-radius: 10px; }
+.cmp-tx-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px; }
+.cmp-tx-actions button { min-height: 44px; }

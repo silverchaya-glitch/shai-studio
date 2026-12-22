@@ -514,6 +514,16 @@ function mediaTag(o, attrs = "") {
 
 const ACTIVE = ["queued", "submitting", "running", "downloading"];
 
+// Transitions offered in the composer (the server accepts the same names: server/transitions.ts).
+const TRANSITIONS = [
+  ["עמעום", [["fade", "עמעום"], ["fadeblack", "דרך שחור"], ["fadewhite", "דרך לבן"], ["dissolve", "התמוססות"]]],
+  ["החלקה", [["slideright", "החלקה ימינה"], ["slideleft", "החלקה שמאלה"], ["slideup", "החלקה למעלה"], ["slidedown", "החלקה למטה"]]],
+  ["ניגוב", [["wiperight", "ניגוב ימינה"], ["wipeleft", "ניגוב שמאלה"], ["diagtl", "ניגוב אלכסוני"]]],
+  ["צורות", [["circleopen", "עיגול נפתח"], ["circleclose", "עיגול נסגר"], ["vertopen", "פתיחה לרוחב"], ["horzopen", "פתיחה לגובה"], ["radial", "מחוג שעון"]]],
+  ["אפקטים", [["zoomin", "זום פנימה"], ["hblur", "טשטוש"], ["pixelize", "פיקסלים"], ["hlwind", "רוח"]]],
+];
+const TRANSITION_NAMES = Object.fromEntries(TRANSITIONS.flatMap(([, list]) => list));
+
 // A downloaded file gets the name given with "rename". The name is read at click time, so a rename made after the
 // link was drawn still counts. Without a given name the file keeps its own name.
 function downloadName(job, index) {
@@ -829,18 +839,18 @@ async function openComposer(opts = {}) {
   let view = "timeline";
   try { view = localStorage.getItem("studio.cmpView") === "list" ? "list" : "timeline"; } catch {}
   let uid = 0;
-  const mk = (jobId, index, trimStart = 0, trimEnd = 0) => ({ uid: ++uid, jobId, index, trimStart, trimEnd });
+  const mk = (jobId, index, trimStart = 0, trimEnd = 0, transition = "", transitionDur = 0.5) => ({ uid: ++uid, jobId, index, trimStart, trimEnd, transition, transitionDur });
   const videosOf = (j) => j.status === "done" ? j.outputs.map((o, i) => ({ j, o, i })).filter(({ o }) => o.kind === "video") : [];
   let seq = [];
   if (edit) {
     for (const src of edit.params.sources || []) {
       if (!all.has(src.jobId)) { try { all.set(src.jobId, await api(`/api/jobs/${src.jobId}`)); } catch { /* shown as missing */ } }
-      seq.push(mk(src.jobId, src.index, src.trimStart || 0, src.trimEnd || 0));
+      seq.push(mk(src.jobId, src.index, src.trimStart || 0, src.trimEnd || 0, src.transition || "", src.transitionDur || 0.5));
     }
   } else if (project) {
     for (const src of project.state.seq || []) {
       if (!all.has(src.jobId)) { try { all.set(src.jobId, await api(`/api/jobs/${src.jobId}`)); } catch { /* shown as missing */ } }
-      seq.push(mk(src.jobId, src.index, src.trimStart || 0, src.trimEnd || 0));
+      seq.push(mk(src.jobId, src.index, src.trimStart || 0, src.trimEnd || 0, src.transition || "", src.transitionDur || 0.5));
     }
   } else if (opts.preselect && all.get(opts.preselect)) {
     const f = videosOf(all.get(opts.preselect))[0];
@@ -852,7 +862,7 @@ async function openComposer(opts = {}) {
   if (!project) try { // restore the saved arrangement (kept on the server, so it survives reloads)
     const d = (await api(`/api/composer-draft?edit=${encodeURIComponent(edit ? edit.id : "")}`)).draft;
     if (d && !opts.preselect && Array.isArray(d.seq)) {
-      seq = d.seq.filter((x) => all.has(x.jobId)).map((x) => mk(x.jobId, x.index, x.trimStart || 0, x.trimEnd || 0));
+      seq = d.seq.filter((x) => all.has(x.jobId)).map((x) => mk(x.jobId, x.index, x.trimStart || 0, x.trimEnd || 0, x.transition || "", x.transitionDur || 0.5));
       draftName = d.name ?? null;
     }
   } catch {}
@@ -860,7 +870,7 @@ async function openComposer(opts = {}) {
   for (const sp of opts.splits || []) {
     const out = [];
     for (const it of seq) {
-      if (it.jobId === sp.from) out.push(...sp.parts.map((pj) => mk(pj.id, 0)));
+      if (it.jobId === sp.from) out.push(...sp.parts.map((pj, k) => mk(pj.id, 0, 0, 0, k ? "" : it.transition, it.transitionDur))); // the way in stays on the first part
       else out.push(it);
     }
     seq = out;
@@ -942,9 +952,17 @@ async function openComposer(opts = {}) {
             <h3>הסדר בסרט (<span id="cmpCount">0</span>)</h3>
             <label class="cmp-name">שם הקובץ <input id="cmpName" type="text" placeholder="לא חובה" value="${edit ? esc(edit.title || "") : ""}"></label>
           </div>
-          <p class="note cmp-hint">גררי קליפ כדי לשנות סדר, או גררי אליו קובץ מהצד או מהמחשב. החיבור בחיתוך ישיר, בלי מעברים.</p>
+          <p class="note cmp-hint">גררי קליפ כדי לשנות סדר, או גררי אליו קובץ מהצד או מהמחשב. הכפתור שבין שני קליפים קובע איך עוברים מאחד לשני.</p>
           <div id="cmpSeq" class="cmp-seq"></div>
         </section>
+        <dialog id="cmpTx" class="cmp-txdlg" aria-labelledby="cmpTxTitle">
+          <h3 id="cmpTxTitle"></h3>
+          <label class="field"><span>מעבר</span><select id="cmpTxType"><option value="">חיתוך ישיר</option>${TRANSITIONS.map(([group, list]) => `<optgroup label="${group}">${list.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</optgroup>`).join("")}</select></label>
+          <label class="field"><span>אורך</span><select id="cmpTxDur"><option value="0.25">רבע שנייה</option><option value="0.5">חצי שנייה</option><option value="1">שנייה</option></select></label>
+          <video id="cmpTxVideo" controls playsinline loop dir="ltr" hidden></video>
+          <p class="error" id="cmpTxErr" hidden></p>
+          <div class="cmp-tx-actions"><button type="button" class="ghost" id="cmpTxShow">הצגה</button><button type="button" class="ghost" id="cmpTxAll">החל על כולם</button><button type="button" class="primary" id="cmpTxClose">סגירה</button></div>
+        </dialog>
         <aside class="cmp-lib">
           <div class="cmp-side-head"><h3>הקבצים שלך</h3><button type="button" class="ghost" id="cmpImport" title="הוספת קבצי וידאו מהמחשב. אפשר גם לגרור אותם לציר">ייבוא מהמחשב</button><input type="file" id="cmpImportInput" multiple hidden accept="video/*"><label><input type="checkbox" id="cmpOnlyStar" ${starred.length || byName.length ? "checked" : ""}> רק ★</label></div>
           <p class="note">קבצים שסומנו בכוכב נכנסים לציר אוטומטית. קבצים שיש כוכב (★ או *) בשם שלהם מופיעים כאן, ונכנסים לציר רק אחרי סימון V.</p>
@@ -962,7 +980,7 @@ async function openComposer(opts = {}) {
   const showErr = (m) => { $("#cmpErr").hidden = !m; $("#cmpErr").textContent = m || ""; };
 
   function refreshTotals() {
-    const secs = seq.reduce((n, it) => n + keptSeconds(it), 0);
+    const secs = seq.reduce((n, it, i) => n + keptSeconds(it) - (i && it.transition ? it.transitionDur : 0), 0);
     const bytes = seq.reduce((n, it) => { const m = meta[keyOf(it)]; return n + (m && m.duration ? m.bytes * (keptSeconds(it) / m.duration) : 0); }, 0);
     const pending = seq.some((it) => fileOf(it) && !(meta[keyOf(it)] && meta[keyOf(it)].duration));
     $("#cmpTotals").textContent = seq.length ? `סה"כ ${fmtDur(secs)} · כ-${fmtMB(bytes)}${pending ? " (מחשב…)" : ""}` : "";
@@ -1140,6 +1158,15 @@ async function openComposer(opts = {}) {
         </div>`;
     }).join("") : `<div class="empty">אין עדיין קליפים. לחצי על "הוספה" ליד קובץ, או גררי אותו לכאן.</div>`;
 
+    // between every two clips: the transition into the second one
+    seqBox.querySelectorAll(".cmp-item").forEach((c) => {
+      const n = Number(c.dataset.n);
+      if (!n) return;
+      const name = TRANSITION_NAMES[seq[n].transition] || "חיתוך";
+      c.insertAdjacentHTML("beforebegin", `<button type="button" class="ghost cmp-tx ${seq[n].transition ? "on" : ""}" data-tx="${n}" title="מעבר בין קליפ ${n} לקליפ ${n + 1}: ${name}">⇄ ${name}</button>`);
+    });
+    seqBox.querySelectorAll("[data-tx]").forEach((b) => (b.onclick = () => openTransition(Number(b.dataset.tx))));
+
     // the timeline view keeps the selected clip's controls in one bar under the preview
     const trimBox = $("#cmpTrim");
     const selIt = seq[sel];
@@ -1259,7 +1286,58 @@ async function openComposer(opts = {}) {
   $("#cmpPlayAll").onclick = () => { if (chain) return stopPlay(); const k = seq.findIndex((it) => fileOf(it)); if (k >= 0) { sel = k; renderSeq(); playFrom(k, true); } };
 
   // ---- actions ----
-  const items = () => seq.map((it) => ({ jobId: it.jobId, index: it.index, trimStart: it.trimStart, trimEnd: it.trimEnd }));
+  const items = () => seq.map((it) => ({ jobId: it.jobId, index: it.index, trimStart: it.trimStart, trimEnd: it.trimEnd, ...(it.transition ? { transition: it.transition, transitionDur: it.transitionDur } : {}) }));
+
+  // ---- transitions: how each clip enters, chosen on the button between two clips ----
+  const txDlg = $("#cmpTx");
+  let txAt = 0;
+  let txRun = 0; // a sample that arrives after the choice changed is thrown away
+  const txReset = () => {
+    txRun++;
+    const v = $("#cmpTxVideo");
+    if (v.src) URL.revokeObjectURL(v.src);
+    v.removeAttribute("src"); v.hidden = true;
+    $("#cmpTxErr").hidden = true;
+    $("#cmpTxShow").disabled = false; $("#cmpTxShow").textContent = "הצגה";
+    $("#cmpTxDur").disabled = !$("#cmpTxType").value;
+  };
+  function openTransition(n) {
+    txAt = n;
+    stopPlay();
+    $("#cmpTxTitle").textContent = `מעבר בין קליפ ${n} לקליפ ${n + 1}`;
+    $("#cmpTxType").value = seq[n].transition;
+    $("#cmpTxDur").value = String(seq[n].transitionDur);
+    txReset();
+    txDlg.showModal();
+  }
+  const applyTransition = (targets) => {
+    remember();
+    for (const it of targets) { it.transition = $("#cmpTxType").value; it.transitionDur = Number($("#cmpTxDur").value); }
+    renderSeq(); refreshTotals(); txReset();
+  };
+  $("#cmpTxType").onchange = $("#cmpTxDur").onchange = () => applyTransition([seq[txAt]]);
+  $("#cmpTxAll").onclick = () => { applyTransition(seq.slice(1)); $("#cmpTxAll").textContent = "הוחל על כולם ✓"; setTimeout(() => ($("#cmpTxAll") || {}).textContent = "החל על כולם", 1500); };
+  $("#cmpTxShow").onclick = async () => {
+    txReset();
+    const run = txRun;
+    const btn = $("#cmpTxShow");
+    btn.disabled = true; btn.textContent = "מכין…";
+    try {
+      const res = await fetch("/api/join/preview", { method: "POST", headers: { "X-Studio": "1", "Content-Type": "application/json" }, body: JSON.stringify({ items: items(), at: txAt }) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "ההצגה נכשלה");
+      const blob = await res.blob();
+      if (run !== txRun) return;
+      const v = $("#cmpTxVideo");
+      v.src = URL.createObjectURL(blob); v.hidden = false;
+      v.play().catch(() => {});
+    } catch (e) {
+      if (run !== txRun) return;
+      $("#cmpTxErr").hidden = false; $("#cmpTxErr").textContent = e.message;
+    }
+    btn.disabled = false; btn.textContent = "הצגה";
+  };
+  $("#cmpTxClose").onclick = () => txDlg.close();
+  txDlg.onclose = () => { $("#cmpTxVideo").pause(); txReset(); };
   const build = async (btn, replaceId) => {
     const label = btn.textContent;
     dlg.querySelectorAll(".cmp-head-actions button").forEach((b) => (b.disabled = true));
@@ -1303,7 +1381,7 @@ async function openComposer(opts = {}) {
   $("#cmpSplit").onclick = () => { const f = seq[sel] && fileOf(seq[sel]); leaveToSplit(f ? f.j.id : undefined); };
   $("#cmpOnlyStar").onchange = renderPool;
   root.querySelectorAll(".cmp-toggle button").forEach((b) => (b.onclick = () => { view = b.dataset.view; try { localStorage.setItem("studio.cmpView", view); } catch {} renderSeq(); }));
-  dlg.onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.target.closest?.("input[type=text], textarea")) { e.preventDefault(); doUndo(); } };
+  dlg.onkeydown = (e) => { if (!$("#cmpTx").open && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.target.closest?.("input[type=text], textarea")) { e.preventDefault(); doUndo(); } };
 
   renderSeq();
   renderPool();

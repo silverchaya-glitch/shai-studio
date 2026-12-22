@@ -513,6 +513,30 @@ function mediaTag(o, attrs = "") {
 }
 
 const ACTIVE = ["queued", "submitting", "running", "downloading"];
+
+// A downloaded file gets the name given with "rename". The name is read at click time, so a rename made after the
+// link was drawn still counts. Without a given name the file keeps its own name.
+function downloadName(job, index) {
+  const file = decodeURIComponent(job.outputs[index].url.split("?")[0].split("/").pop());
+  const title = (job.title || "").replace(/[\\/:*?"<>|\x00-\x1f]+/g, "-").replace(/^[\s.]+|[\s.]+$/g, "");
+  if (!title) return file;
+  const ext = file.includes(".") ? file.slice(file.lastIndexOf(".")) : "";
+  const num = job.outputs.length > 1 ? ` (${index + 1})` : "";
+  const base = title.toLowerCase().endsWith(ext.toLowerCase()) ? title.slice(0, title.length - ext.length) : title;
+  return `${base}${num}${ext}`;
+}
+
+document.addEventListener("click", async (e) => {
+  const link = e.target.closest?.("a[data-dl]");
+  if (!link) return;
+  e.preventDefault();
+  const [id, index] = link.dataset.dl.split(":");
+  const a = document.createElement("a");
+  a.href = link.getAttribute("href");
+  a.download = "";
+  try { a.download = downloadName(await api(`/api/jobs/${id}`), Number(index)); } catch {} // no name: download under the file's own name
+  a.click();
+});
 // Labels: small tags with an ✕ that removes the label from that file only.
 const labelChips = (j) => (j.labels || []).length ? `<div class="lbl-tags">${j.labels.map((l) => `<span class="lbl-chip">${esc(l)}<button type="button" class="lbl-x" data-job="${j.id}" data-label="${esc(l)}" aria-label="הסרת התווית" title="הסרת התווית מהקובץ">×</button></span>`).join("")}</div>` : "";
 state.picked = new Set();
@@ -538,7 +562,7 @@ function renderJobs() {
           <button class="ghost copybtn" data-job="${j.id}" title="העתקת הפרומפט ללוח">העתקת פרומפט</button>
           <button class="ghost reuse" data-id="${j.id}" title="טעינה מחדש של הפרומפט, ההגדרות והרפרנסים לטופס">שימוש חוזר</button>
           ${faceBlocked(j) ? `<button class="ghost evolink" data-id="${j.id}" title="טעינת הבקשה עם Seedance 2.5 דרך EvoLink, שמקבל אנשים ברפרנסים">ניסיון ב-EvoLink</button>` : ""}
-          ${j.outputs.map((o, i) => `<a class="ghost dl" href="${o.url}" download title="שמירת עותק במכשיר הזה">הורדה${j.outputs.length > 1 ? ` ${i + 1}` : ""}</a>`).join("")}
+          ${j.outputs.map((o, i) => `<a class="ghost dl" href="${o.url}" download data-dl="${j.id}:${i}" title="שמירת עותק במכשיר הזה">הורדה${j.outputs.length > 1 ? ` ${i + 1}` : ""}</a>`).join("")}
           ${j.status === "queued" ? `<button class="ghost cancel" data-id="${j.id}">ביטול</button>` : ""}
           ${ACTIVE.includes(j.status) ? "" : `${j.model === "join" && j.params.sources && j.status === "done" ? `<button class="ghost editjoin" data-id="${j.id}" title="עריכת הסדר והקיצוץ של הקליפים בקובץ המחובר">עריכת חיבור</button>` : ""}<button class="ghost star ${j.starred ? "on" : ""}" data-id="${j.id}" data-on="${j.starred ? 1 : 0}" title="${j.starred ? "הסרת הכוכב" : "סימון בכוכב — מוסיף לחיבור"}" aria-label="כוכב">${j.starred ? "★" : "☆"}</button><button class="ghost ren" data-id="${j.id}" title="שינוי שם">שינוי שם</button><button class="ghost det" data-id="${j.id}" title="מעתיק ללוח את שם הקובץ והנתיב המלא שלו בשרת">העתק שם וניתוב</button><button class="ghost arch" data-id="${j.id}" data-restore="${inArchive ? 1 : 0}" title="${inArchive ? "החזרה מהארכיון" : "העברה לארכיון — אפשר לשחזר אחר כך"}">${inArchive ? "שחזור" : "ארכיון"}</button><button class="ghost del" data-id="${j.id}" title="מחיקה סופית של הקובץ">מחיקה</button>`}
         </div>
@@ -733,13 +757,14 @@ async function renameJob(id) {
 }
 
 async function deleteJob(id) {
-  if (!confirm("למחוק את הקובץ הזה סופית? אי אפשר לשחזר. (אם רק רוצה להסתיר — עדיף ארכיון.)")) return;
+  if (!confirm("למחוק את הקובץ הזה סופית? אי אפשר לשחזר. (אם רק רוצה להסתיר — עדיף ארכיון.)")) return false;
   try {
     await api(`/api/jobs/${id}/delete`, { method: "POST" });
     if ($("#detail").open) $("#detail").close();
     loadJobs.sig = null;
     await loadJobs();
-  } catch (e) { alert(e.message); }
+    return true;
+  } catch (e) { alert(e.message); return false; }
 }
 
 // Space bar pauses / resumes the player in the open split or detail window. It works even when a button or the
@@ -917,11 +942,11 @@ async function openComposer(opts = {}) {
             <h3>הסדר בסרט (<span id="cmpCount">0</span>)</h3>
             <label class="cmp-name">שם הקובץ <input id="cmpName" type="text" placeholder="לא חובה" value="${edit ? esc(edit.title || "") : ""}"></label>
           </div>
-          <p class="note cmp-hint">גררי קליפ כדי לשנות סדר, או גררי אליו קובץ מהצד. החיבור בחיתוך ישיר, בלי מעברים.</p>
+          <p class="note cmp-hint">גררי קליפ כדי לשנות סדר, או גררי אליו קובץ מהצד או מהמחשב. החיבור בחיתוך ישיר, בלי מעברים.</p>
           <div id="cmpSeq" class="cmp-seq"></div>
         </section>
         <aside class="cmp-lib">
-          <div class="cmp-side-head"><h3>הקבצים שלך</h3><label><input type="checkbox" id="cmpOnlyStar" ${starred.length || byName.length ? "checked" : ""}> רק ★</label></div>
+          <div class="cmp-side-head"><h3>הקבצים שלך</h3><button type="button" class="ghost" id="cmpImport" title="הוספת קבצי וידאו מהמחשב. אפשר גם לגרור אותם לציר">ייבוא מהמחשב</button><input type="file" id="cmpImportInput" multiple hidden accept="video/*"><label><input type="checkbox" id="cmpOnlyStar" ${starred.length || byName.length ? "checked" : ""}> רק ★</label></div>
           <p class="note">קבצים שסומנו בכוכב נכנסים לציר אוטומטית. קבצים שיש כוכב (★ או *) בשם שלהם מופיעים כאן, ונכנסים לציר רק אחרי סימון V.</p>
           <div id="cmpPool" class="cmp-pool"></div>
         </aside>
@@ -1013,7 +1038,44 @@ async function openComposer(opts = {}) {
     return n === -1 ? items.length : n;
   };
   const clearMarks = () => { seqBox.querySelectorAll(".drop-before").forEach((x) => x.classList.remove("drop-before")); seqBox.classList.remove("drop-end"); };
+  // ---- files from this computer: imported into the library, then added to the timeline ----
+  const hasOsFiles = (e) => !drag && [...(e.dataTransfer?.types || [])].includes("Files");
+  async function importLocal(list, at) {
+    const vids = list.filter((f) => (f.type || "").startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));
+    const skipped = list.filter((f) => !vids.includes(f)).map((f) => f.name);
+    const failed = [];
+    const btn = $("#cmpImport");
+    btn.disabled = true;
+    let pos = at ?? seq.length;
+    let first = true;
+    for (const [n, f] of vids.entries()) {
+      btn.textContent = `מייבא ${n + 1} מתוך ${vids.length}…`;
+      try {
+        const j = await api("/api/import", { method: "POST", body: f, headers: { "Content-Type": f.type || "application/octet-stream", "X-Filename": encodeURIComponent(f.name) } });
+        all.set(j.id, j);
+        if (first) { remember(); first = false; }
+        seq.splice(pos, 0, mk(j.id, 0));
+        sel = pos;
+        ensureMeta(seq[pos]);
+        pos++;
+        renderSeq(); refreshTotals();
+      } catch (err) { failed.push(`${f.name}: ${err.message}`); }
+    }
+    btn.disabled = false;
+    btn.textContent = "ייבוא מהמחשב";
+    if (vids.length) { stopPlay(); renderPool(); }
+    const msg = [skipped.length ? `לא וידאו, לא יובאו: ${skipped.join(", ")}` : "", failed.length ? `חלק מהקבצים לא יובאו:\n${failed.join("\n")}` : ""].filter(Boolean).join("\n");
+    showErr(msg);
+  }
+  $("#cmpImport").onclick = () => $("#cmpImportInput").click();
+  $("#cmpImportInput").onchange = (e) => { const l = [...e.target.files]; e.target.value = ""; if (l.length) importLocal(l); };
+  const poolBox = $("#cmpPool");
+  poolBox.ondragover = (e) => { if (hasOsFiles(e)) { e.preventDefault(); poolBox.classList.add("over"); } };
+  poolBox.ondragleave = () => poolBox.classList.remove("over");
+  poolBox.ondrop = (e) => { if (!hasOsFiles(e)) return; e.preventDefault(); poolBox.classList.remove("over"); importLocal([...e.dataTransfer.files]); };
+
   seqBox.ondragover = (e) => {
+    if (hasOsFiles(e)) { e.preventDefault(); clearMarks(); const n = insertIndex(e); const it = seqBox.querySelectorAll(".cmp-item"); if (n < it.length) it[n].classList.add("drop-before"); else seqBox.classList.add("drop-end"); return; }
     if (!drag) return;
     e.preventDefault();
     clearMarks();
@@ -1023,6 +1085,7 @@ async function openComposer(opts = {}) {
   };
   seqBox.ondragleave = (e) => { if (!seqBox.contains(e.relatedTarget)) clearMarks(); };
   seqBox.ondrop = (e) => {
+    if (hasOsFiles(e)) { e.preventDefault(); const n = insertIndex(e); clearMarks(); importLocal([...e.dataTransfer.files], n); return; }
     if (!drag) return;
     e.preventDefault();
     const n = insertIndex(e);
@@ -1417,7 +1480,7 @@ async function openSplit(preselect) {
         <div class="split-part" data-job="${j.id}">
           <b dir="auto">${esc(j.title)}</b>
           ${j.outputs[0].kind === "video" ? `<video src="${j.outputs[0].url}" controls playsinline preload="metadata"></video>` : `<audio src="${j.outputs[0].url}" controls></audio>`}
-          <div class="split-part-actions"><button class="ghost" type="button" data-resplit="${j.id}">פיצול קטע זה</button><button class="ghost" type="button" data-rename="${j.id}">שינוי שם</button></div>
+          <div class="split-part-actions"><button class="ghost" type="button" data-resplit="${j.id}">פיצול קטע זה</button><button class="ghost" type="button" data-rename="${j.id}">שינוי שם</button><a class="btn" href="${j.outputs[0].url}" download data-dl="${j.id}:0">הורדה למחשב</a><button class="ghost" type="button" data-archive="${j.id}">ארכיון</button><button class="ghost" type="button" data-delete="${j.id}">מחיקה</button></div>
         </div>`;
       const isVideo = jobs[0].outputs[0].kind === "video";
       $("#splitResults").insertAdjacentHTML("afterbegin", `
@@ -1428,9 +1491,18 @@ async function openSplit(preselect) {
             <button class="ghost" type="button" data-shift="-1" title="הפריים האחרון של קטע 1 עובר לתחילת קטע 2">◀ פריים אחד מקטע 1 לקטע 2</button>
             <button class="ghost" type="button" data-shift="1" title="הפריים הראשון של קטע 2 עובר לסוף קטע 1">פריים אחד מקטע 2 לקטע 1 ▶</button>
           </div>` : ""}
+          <p class="note pair-msg" role="status" hidden></p>
           <p class="error pair-err" hidden></p>
         </div>`);
       const pair = $("#splitResults").firstElementChild;
+      // Rest the players on the two sides of the cut: part 1 on its last frame, part 2 on its first. Otherwise a moved frame can't be seen.
+      const showCut = (pairJobs) => pairJobs.forEach((j, k) => {
+        const v = pair.querySelector(`[data-job="${j.id}"] video`);
+        if (!v) return;
+        const seek = () => { v.currentTime = k === 0 ? Math.max(0, (j.params.frame - 0.5) / fps) : 0.001; };
+        if (v.readyState >= 1) seek(); else v.addEventListener("loadedmetadata", seek, { once: true });
+      });
+      showCut(jobs);
       pair.querySelectorAll("[data-resplit]").forEach((b) => (b.onclick = () => {
         fillSelect(b.dataset.resplit);
         show();
@@ -1448,12 +1520,40 @@ async function openSplit(preselect) {
           fillSelect(keep);
         } catch (e4) { alert(e4.message); }
       }));
+      // Keeps the file list in step after a part was archived or deleted.
+      const reload = async () => {
+        const keep = cur()?.j.id;
+        files = await loadFiles();
+        fillSelect(keep);
+        if (files.length && cur().j.id !== keep) show(); // the file in the player is gone
+        if (!files.length) $("#splitView").innerHTML = "";
+      };
+      pair.querySelectorAll("[data-archive]").forEach((b) => (b.onclick = async () => {
+        const on = b.textContent === "ארכיון";
+        if (await archiveJob(b.dataset.archive, on)) b.textContent = on ? "שחזור מהארכיון" : "ארכיון";
+      }));
+      pair.querySelectorAll("[data-delete]").forEach((b) => (b.onclick = async () => {
+        const id = b.dataset.delete;
+        if (!(await deleteJob(id))) return;
+        const el = pair.querySelector(`[data-job="${id}"]`);
+        el.removeAttribute("data-job");
+        el.innerHTML = `<p class="note">הקטע נמחק</p>`;
+        pair.querySelectorAll("[data-shift]").forEach((x) => (x.disabled = true)); // moving a frame needs both parts
+        if (splitReturn) { // going back to the composer must not bring the deleted part along
+          splitReturn.splits.forEach((sp) => (sp.parts = sp.parts.filter((p) => p.id !== id)));
+          splitReturn.splits = splitReturn.splits.filter((sp) => sp.parts.length);
+        }
+        await reload().catch((e) => err(e.message));
+      }));
       pair.querySelectorAll("[data-shift]").forEach((b) => (b.onclick = async () => {
         const buttons = pair.querySelectorAll("[data-shift]");
         const perr = pair.querySelector(".pair-err");
         perr.hidden = true;
         buttons.forEach((x) => (x.disabled = true));
         b.blur();
+        const msg = pair.querySelector(".pair-msg");
+        msg.hidden = false;
+        msg.textContent = "מזיז פריים…";
         try {
           const r = await api("/api/split/shift", { method: "POST", body: { id: pair.dataset.a, direction: Number(b.dataset.shift) } });
           const bust = `?v=${Date.now()}`; // same file name, new content: make the players reload it
@@ -1461,13 +1561,17 @@ async function openSplit(preselect) {
             const v = pair.querySelector(`[data-job="${j.id}"] video`);
             if (v) { v.src = j.outputs[0].url + bust; v.load(); }
           });
+          showCut(r.jobs);
+          msg.textContent = `הפריים עבר. בקטע 1 יש עכשיו ${r.jobs[0].params.frame} פריימים. קטע 1 מוצג על הפריים האחרון שלו, וקטע 2 על הראשון.`;
           pair.querySelector(".pair-at").textContent = r.jobs[0].params.at.toFixed(3);
           files = await loadFiles();
         } catch (e3) {
+          msg.hidden = true;
           perr.hidden = false;
           perr.textContent = e3.message;
         } finally {
-          buttons.forEach((x) => (x.disabled = false));
+          const gone = pair.querySelectorAll("[data-job]").length < 2;
+          buttons.forEach((x) => (x.disabled = gone));
         }
       }));
     } catch (e2) {
@@ -1508,7 +1612,7 @@ async function openDetail(id) {
           ${j.outputs.length ? `<button data-act="ref">שימוש כרפרנס</button>` : ""}
           ${isDraft(j) ? `<button data-act="final">Final 1080p (אותה לקיחה)</button>` : ""}
           ${video ? `<button data-act="upscale">שדרוג איכות (Topaz)</button>` : ""}
-          ${j.outputs.map((o, i) => `<a class="btn" href="${o.url}" download>הורדה${j.outputs.length > 1 ? ` ${i + 1}` : ""}</a>`).join("")}
+          ${j.outputs.map((o, i) => `<a class="btn" href="${o.url}" download data-dl="${j.id}:${i}">הורדה${j.outputs.length > 1 ? ` ${i + 1}` : ""}</a>`).join("")}
           ${ACTIVE.includes(j.status) ? "" : `<button data-act="star">${j.starred ? "★ הסרת הכוכב" : "☆ סימון בכוכב"}</button><button data-act="rename">שינוי שם</button>${j.outputs.length ? `<button data-act="path" title="מעתיק ללוח את שם הקובץ והנתיב המלא שלו בשרת">העתק שם וניתוב</button>` : ""}${video ? `<button data-act="split">פיצול</button><button data-act="join">חיבור עם קבצים נוספים</button>` : ""}${j.model === "join" && j.params.sources ? `<button data-act="editjoin">עריכת חיבור (סדר וקיצוץ)</button>` : ""}<button data-act="archive">${j.archived ? "שחזור מהארכיון" : "ארכיון"}</button><button data-act="delete">מחיקה</button>`}
           <button data-act="close">→ חזרה</button>
         </div>

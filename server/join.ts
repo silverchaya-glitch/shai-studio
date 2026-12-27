@@ -136,7 +136,7 @@ export async function joinOutputs(items: JoinItem[], title?: string, replaceId?:
   const bin = findFfmpeg();
   const probe = findFfprobe();
   if (!bin || !probe) throw new Error("ffmpeg לא מותקן במחשב הזה. התקיני אותו (למשל brew install ffmpeg) ונסי שוב.");
-  if (items.length < 2) throw new Error("צריך לפחות שני קבצים לחיבור");
+  if (items.length < 1) throw new Error("צריך לפחות קובץ אחד");
   if (items.length > 60) throw new Error("אפשר לחבר עד 60 קבצים בכל פעם");
   const target = replaceId ? getJob(replaceId) : undefined;
   if (replaceId && (!target || target.model !== "join" || target.deleted)) throw new Error("הקובץ המחובר לא נמצא, אפשר לשמור כקובץ חדש");
@@ -169,7 +169,7 @@ export async function joinOutputs(items: JoinItem[], title?: string, replaceId?:
     db.prepare("UPDATE jobs SET params = ?, finished_at = ?, title = COALESCE(?, title), prompt = ? WHERE id = ?")
       .run(JSON.stringify({ sources: items }), t0, name || null, name ? name : target.prompt, id);
   } else {
-    const label = name || `חיבור של ${clips.length} קבצים`;
+    const label = name || (clips.length === 1 ? "ייצוא של קובץ אחד" : `חיבור של ${clips.length} קבצים`);
     db.prepare(
       `INSERT INTO jobs (id, model, prompt, params, refs, status, provider, cost_estimate, cost_actual, outputs, created_at, finished_at, month, title)
        VALUES (?, 'join', ?, ?, '[]', 'done', 'local', 0, 0, ?, ?, ?, ?, ?)`,

@@ -991,8 +991,9 @@ async function openComposer(opts = {}) {
   }
   function syncButtons() {
     const missing = seq.some((it) => !fileOf(it));
-    const ok = seq.length >= 2 && !missing;
+    const ok = seq.length >= 1 && !missing;
     $("#cmpNew").disabled = !ok;
+    if (!edit) $("#cmpNew").textContent = seq.length === 1 ? "ייצוא לקובץ" : "חיבור לקובץ אחד";
     if ($("#cmpUpdate")) $("#cmpUpdate").disabled = !ok;
     $("#cmpUndo").disabled = !undo.length;
     $("#cmpPlayAll").disabled = !seq.some((it) => fileOf(it));
@@ -1344,7 +1345,7 @@ async function openComposer(opts = {}) {
   const build = async (btn, replaceId) => {
     const label = btn.textContent;
     dlg.querySelectorAll(".cmp-head-actions button").forEach((b) => (b.disabled = true));
-    btn.textContent = "מחבר… (זה יכול לקחת כמה דקות)";
+    btn.textContent = seq.length === 1 ? "מייצא… (זה יכול לקחת כמה דקות)" : "מחבר… (זה יכול לקחת כמה דקות)";
     showErr("");
     try {
       if (project) await api(`/api/projects/${project.id}`, { method: "PUT", body: { seq: items(), fileName: $("#cmpName").value } }); // the project stores exactly what is being joined

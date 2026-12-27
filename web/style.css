@@ -381,6 +381,9 @@ dialog.composer { width: 100vw; max-width: none; height: 100vh; max-height: none
 .cmp-toggle button { min-height: 44px; padding: 0 16px; border: 0; background: #fff; color: #1a1826; font-size: 14px; cursor: pointer; }
 .cmp-toggle button.on { background: #5b46e0; color: #fff; font-weight: 700; }
 .cmp .error { margin: 8px 24px 0; }
+.cmp-busy { margin: 8px 24px 0; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-size: 17px; font-weight: 600; text-align: center; }
+.confetti { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 10; }
+.confetti i { position: absolute; top: 0; width: 9px; height: 14px; border-radius: 2px; }
 .cmp-body { flex: 1; min-height: 0; display: grid; gap: 14px 16px; padding: 16px 24px; }
 .cmp[data-view="timeline"] .cmp-body { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; grid-template-areas: "lib preview" "lib trim" "lib seq"; }
 .cmp[data-view="list"] .cmp-body { grid-template-columns: minmax(0, 640px) minmax(0, 1fr); grid-template-rows: 300px minmax(0, 1fr); grid-template-areas: "seq preview" "seq lib"; }

@@ -828,6 +828,27 @@ const COMPOSER_UNDO_MAX = 50;
 
 let splitReturn = null; // set while a split was started from the composer: where to come back to, and what was split
 
+// A short burst of confetti inside `host` (a modal dialog covers anything added to the page itself).
+function confetti(host) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const layer = document.createElement("div");
+  layer.className = "confetti";
+  layer.setAttribute("aria-hidden", "true");
+  host.append(layer);
+  const colors = ["#7c5cff", "#ff5c8a", "#ffc53d", "#2ec4b6", "#4aa8ff"];
+  for (let i = 0; i < 140; i++) {
+    const bit = document.createElement("i");
+    bit.style.left = `${Math.random() * 100}%`;
+    bit.style.background = colors[i % colors.length];
+    layer.append(bit);
+    bit.animate(
+      [{ transform: "translate(0, -20px) rotate(0deg)" }, { transform: `translate(${(Math.random() - 0.5) * 240}px, 105vh) rotate(${(Math.random() - 0.5) * 1440}deg)` }],
+      { duration: 1600 + Math.random() * 1400, delay: Math.random() * 300, easing: "cubic-bezier(.3,.4,.6,1)", fill: "both" },
+    );
+  }
+  setTimeout(() => layer.remove(), 3400);
+}
+
 async function openComposer(opts = {}) {
   const dlg = $("#composer");
   const { jobs } = await api("/api/jobs?limit=500");
@@ -943,6 +964,7 @@ async function openComposer(opts = {}) {
         </div>
       </div>
       <p id="cmpErr" class="error" hidden></p>
+      <p id="cmpBusy" class="cmp-busy" role="status" hidden></p>
       <div class="cmp-body">
         <div class="cmp-preview">
           <video id="cmpPlayer" controls playsinline dir="ltr"></video>
@@ -1347,16 +1369,27 @@ async function openComposer(opts = {}) {
     dlg.querySelectorAll(".cmp-head-actions button").forEach((b) => (b.disabled = true));
     btn.textContent = seq.length === 1 ? "מייצא… (זה יכול לקחת כמה דקות)" : "מחבר… (זה יכול לקחת כמה דקות)";
     showErr("");
+    // a new file gets confetti and a note; an in-place update stays where it was in the list, so no note there
+    let shown;
+    if (!replaceId) {
+      $("#cmpBusy").textContent = "מייצא את הקובץ - תמצאו אותו בראש הרשימה של הקבצים";
+      $("#cmpBusy").hidden = false;
+      confetti(dlg);
+      shown = new Promise((r) => setTimeout(r, 3000)); // a quick export must not hide the note before it is read
+    }
     try {
       if (project) await api(`/api/projects/${project.id}`, { method: "PUT", body: { seq: items(), fileName: $("#cmpName").value } }); // the project stores exactly what is being joined
       await api("/api/join", { method: "POST", body: { items: items(), title: $("#cmpName").value, replaceId, projectId: project?.id } });
       built = true;
       flushDraft(null);
-      dlg.close();
+      await shown;
       loadJobs.sig = null;
+      if (!btn.isConnected || !dlg.open) return; // left with Escape meanwhile: do not close or switch what is open now
+      dlg.close();
       switchTab("library");
     } catch (e) {
       btn.textContent = label;
+      $("#cmpBusy").hidden = true;
       dlg.querySelectorAll(".cmp-head-actions button").forEach((b) => (b.disabled = false));
       syncButtons();
       showErr(e.message);

@@ -18,6 +18,21 @@ async function api(path, opts = {}) {
   return data;
 }
 
+// Starts background work and waits for it, reporting the percentage done. A dropped poll is retried.
+async function runTask(path, body, onPercent) {
+  const first = await api(path, { method: "POST", body });
+  if (!first.task) return first; // a server not restarted yet still answers with the result itself
+  const { task } = first;
+  for (let misses = 0; ; ) {
+    await new Promise((r) => setTimeout(r, 1000));
+    let t;
+    try { t = await api(`/api/tasks/${task}`); misses = 0; } catch (e) { if (++misses < 10) continue; throw e; }
+    if (t.status === "error") throw new Error(t.error);
+    if (t.status === "done") return t.result;
+    if (t.total) onPercent(Math.floor((t.done / t.total) * 100));
+  }
+}
+
 // ---------------- top bar ----------------
 
 function renderBudget(b) {
@@ -1586,7 +1601,8 @@ async function openSplit(preselect) {
     btn.textContent = "מפצל…";
     try {
       const keep = cur().j.id;
-      const { jobs } = await api("/api/split", { method: "POST", body: { jobId: keep, index: cur().i, at } });
+      const { jobs } = await runTask("/api/split", { jobId: keep, index: cur().i, at }, (n) => (btn.textContent = `מפצל… ${n}%`));
+      if (!btn.isConnected) { loadJobs.sig = null; return; } // the split screen was rebuilt meanwhile; the parts are in the library
       splitReturn?.splits.push({ from: keep, parts: jobs });
       files = await loadFiles();
       fillSelect(keep);
@@ -1665,12 +1681,14 @@ async function openSplit(preselect) {
         const perr = pair.querySelector(".pair-err");
         perr.hidden = true;
         buttons.forEach((x) => (x.disabled = true));
+        const deletes = pair.querySelectorAll("[data-delete]");
+        deletes.forEach((x) => (x.disabled = true));
         b.blur();
         const msg = pair.querySelector(".pair-msg");
         msg.hidden = false;
         msg.textContent = "מזיז פריים…";
         try {
-          const r = await api("/api/split/shift", { method: "POST", body: { id: pair.dataset.a, direction: Number(b.dataset.shift) } });
+          const r = await runTask("/api/split/shift", { id: pair.dataset.a, direction: Number(b.dataset.shift) }, (n) => (msg.textContent = `מזיז פריים… ${n}%`));
           const bust = `?v=${Date.now()}`; // same file name, new content: make the players reload it
           r.jobs.forEach((j) => {
             const v = pair.querySelector(`[data-job="${j.id}"] video`);
@@ -1687,6 +1705,7 @@ async function openSplit(preselect) {
         } finally {
           const gone = pair.querySelectorAll("[data-job]").length < 2;
           buttons.forEach((x) => (x.disabled = gone));
+          deletes.forEach((x) => (x.disabled = false));
         }
       }));
     } catch (e2) {

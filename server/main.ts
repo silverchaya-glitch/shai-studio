@@ -18,6 +18,7 @@ import { createProject, deleteProject, duplicateProject, getProject, listProject
 import { addLabels, allLabels, cleanStoredNames, cleanText, parseLabels, removeLabel } from "./labels.ts";
 import { spawnSync } from "node:child_process";
 import { findFfprobe, shiftSplit, splitOutput } from "./split.ts";
+import { getTask, startTask } from "./tasks.ts";
 import { balances, checkFal, keyStatus } from "./providers.ts";
 
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse, params: string[], url: URL) => Promise<unknown> | unknown;
@@ -251,9 +252,9 @@ route("POST", /^\/api\/jobs\/([\w-]+)\/archive$/, async (req, _res, [id]) => {
 route("POST", /^\/api\/split$/, async (req) => {
   const { jobId, index = 0, at } = (await readJsonBody(req)) as { jobId: string; index?: number; at: number };
   try {
-    return { jobs: (await splitOutput(jobId, Number(index), Number(at))).map(publicJob) };
+    return { task: startTask(`split:${jobId}:${index}`, String(at), async (progress) => ({ jobs: (await splitOutput(jobId, Number(index), Number(at), progress)).map(publicJob) })) };
   } catch (e: any) {
-    throw new HttpError(400, e.message);
+    throw new HttpError(409, e.message); // another action is already running on this file
   }
 });
 
@@ -294,10 +295,17 @@ route("POST", /^\/api\/stars\/order$/, async (req) => {
 route("POST", /^\/api\/split\/shift$/, async (req) => {
   const { id, direction } = (await readJsonBody(req)) as { id: string; direction: number };
   try {
-    return { jobs: (await shiftSplit(id, Number(direction))).map(publicJob) };
+    return { task: startTask(`shift:${id}`, String(direction), async (progress) => ({ jobs: (await shiftSplit(id, Number(direction), progress)).map(publicJob) })) };
   } catch (e: any) {
-    throw new HttpError(400, e.message);
+    throw new HttpError(409, e.message); // another action is already running on this file
   }
+});
+
+// Splitting runs in the background (a long file takes minutes); the page asks here how far it got.
+route("GET", /^\/api\/tasks\/([\w-]+)$/, (_req, _res, [id]) => {
+  const task = getTask(id);
+  if (!task) throw new HttpError(404, "הפעולה לא נמצאה (ייתכן שהשרת הופעל מחדש). בדקי בספרייה אם הקבצים נוצרו");
+  return task;
 });
 
 // Join: appends finished video outputs one after another (hard cut or transition) into a new file.

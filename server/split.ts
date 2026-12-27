@@ -37,13 +37,122 @@ export function hasAudio(file: string): boolean {
   return String(r.stdout).trim().length > 0;
 }
 
+/** After setpts ffmpeg forgets the frame rate and would time the pictures at 25 a second. */
+const frameClock = (fps: number) => ["-enc_time_base:v", `1/${fps}`];
+
 /** ffmpeg args that cut a video exactly at frame K (part 1 = frames before K, part 2 = frame K onward), audio at the same instant. */
-export function frameCutArgs(src: string, k: number, fps: number, part: 1 | 2): string[] {
+export function frameCutArgs(src: string, k: number, fps: number, part: 1 | 2, variable = !steadyFrames(src)): string[] {
   const t = (k / fps).toFixed(6);
   const v = part === 1 ? `trim=end_frame=${k},setpts=PTS-STARTPTS` : `trim=start_frame=${k},setpts=PTS-STARTPTS`;
   const a = part === 1 ? `atrim=end=${t},asetpts=PTS-STARTPTS` : `atrim=start=${t},asetpts=PTS-STARTPTS`;
-  return ["-vsync", "0", "-vf", v, ...(hasAudio(src) ? ["-af", a] : []), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac"];
+  // Variable rate (screen and meeting recordings): frame numbers mean nothing until the rate is made constant.
+  return ["-vsync", "0", ...frameClock(fps), "-vf", variable ? `fps=${fps},${v}` : v, ...(hasAudio(src) ? ["-af", a] : []), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac"];
 }
+
+// Long video parts are encoded in blocks of this many seconds, so there is progress to show all the way.
+const BLOCK_SEC = 20;
+
+/** Frame count of a constant-rate video, or 0 when frames can't be found by time (variable rate): then it is cut in one run. */
+function steadyFrames(src: string): number {
+  const bin = findFfprobe();
+  if (!bin) return 0;
+  const r = spawnSync(bin, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate,avg_frame_rate,nb_frames", "-of", "json", src], { encoding: "utf8" });
+  const s = r.status === 0 ? JSON.parse(r.stdout).streams?.[0] : null;
+  const rate = (v: string) => { const [a, b] = String(v).split("/").map(Number); return b ? a / b : a; };
+  if (!s || !(Math.abs(rate(s.r_frame_rate) - rate(s.avg_frame_rate)) < 0.001)) return 0;
+  return Number(s.nb_frames) || 0;
+}
+
+function videoSeconds(src: string): number {
+  const bin = findFfprobe();
+  if (!bin) return 0;
+  const r = spawnSync(bin, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "csv=p=0", src], { encoding: "utf8" });
+  return Number(String(r.stdout).trim()) || 0;
+}
+
+/** When each picture of the file appears, in seconds from the start of the file, in order. */
+function frameTimes(src: string): number[] {
+  const bin = findFfprobe();
+  if (!bin) return [];
+  const r = spawnSync(bin, ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time:format=start_time", "-of", "json", src], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error("לא הצלחתי לקרוא את הקובץ");
+  const j = JSON.parse(r.stdout);
+  const start = Number(j.format?.start_time) || 0;
+  return j.packets.map((p: { pts_time: string }) => Number(p.pts_time) - start).filter(Number.isFinite).sort((a: number, b: number) => a - b);
+}
+
+/** How many blocks each part takes: part 1 = frames before k, part 2 = frame k onward. */
+function blockPlan(total: number, k: number, fps: number, blockSec: number) {
+  const size = Math.max(1, Math.round(blockSec * fps));
+  const ranges = (from: number, to: number) => Array.from({ length: Math.ceil((to - from) / size) }, (_, i) => [from + i * size, Math.min(from + (i + 1) * size, to)]);
+  return [ranges(0, k), ranges(k, total)];
+}
+
+/** Writes one part block by block and joins the blocks without encoding again. Sound is made in one piece, so it has no seams. */
+async function cutInBlocks(bin: string, src: string, out: string, ranges: number[][], k: number, fps: number, part: 1 | 2, variable: boolean, step: () => void) {
+  const tmp = fs.mkdtempSync(path.join(path.dirname(out), ".blocks-"));
+  try {
+    const times = variable ? frameTimes(src) : [];
+    const names: string[] = [];
+    for (const [i, [from, to]] of ranges.entries()) {
+      const name = `b${i}.mp4`;
+      const toEnd = part === 2 && i === ranges.length - 1; // the very last block takes whatever is left
+      let seek: string[], pick: string[];
+      if (variable) {
+        // Start at the picture that is on screen when the block begins, however long ago it appeared. Putting the
+        // original times back before fps makes every block round exactly like one run over the whole file.
+        const onScreen = times.findLast((t) => t <= from / fps) ?? 0;
+        const at = Math.max(0, onScreen - 0.001);
+        seek = at ? ["-ss", at.toFixed(6)] : [];
+        // after fps one tick is one frame, so the window is given in whole frames (seconds round off by one)
+        const window = `start_pts=${from}${toEnd ? "" : `:end_pts=${to}`}`;
+        pick = ["-vf", `setpts=PTS+${at.toFixed(6)}/TB,fps=${fps},trim=${window},setpts=PTS-STARTPTS`];
+      } else {
+        // half a frame early: seeking then lands exactly on frame `from`
+        seek = from ? ["-ss", ((from - 0.5) / fps).toFixed(6)] : [];
+        pick = toEnd ? [] : ["-frames:v", String(to - from)];
+      }
+      await run(bin, ["-y", ...seek, "-i", src, "-an", "-vsync", "0", ...frameClock(fps), ...pick,
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", path.join(tmp, name)]);
+      names.push(name);
+      step();
+    }
+    const list = path.join(tmp, "list.txt");
+    // state how long each block lasts: the one ffmpeg reads from the file can be a frame short, which shifts all that follows
+    fs.writeFileSync(list, names.map((n, i) => `file '${n}'\nduration ${((ranges[i][1] - ranges[i][0]) / fps).toFixed(6)}`).join("\n"));
+    const t = (k / fps).toFixed(6);
+    let sound: string[] = [];
+    if (hasAudio(src)) {
+      const a = path.join(tmp, "a.m4a");
+      await run(bin, ["-y", "-i", src, "-vn", "-af", part === 1 ? `atrim=end=${t},asetpts=PTS-STARTPTS` : `atrim=start=${t},asetpts=PTS-STARTPTS`, "-c:a", "aac", a]);
+      sound = ["-i", a, "-map", "0:v", "-map", "1:a"];
+    }
+    await run(bin, ["-y", "-f", "concat", "-safe", "0", "-i", list, ...sound, "-c", "copy", "-movflags", "+faststart", out]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** Writes both parts of a video cut at frame k to `outs`, in blocks when the file is long. */
+export async function cutVideo(bin: string, src: string, outs: string[], k: number, fps: number, onProgress: Progress = () => {}, blockSec = BLOCK_SEC) {
+  const steady = steadyFrames(src);
+  const total = steady || Math.round(videoSeconds(src) * fps);
+  if (total && k >= total) throw new Error("הנקודה שנבחרה חורגת מאורך הקובץ");
+  if (total > 2 * blockSec * fps) {
+    const plan = blockPlan(total, k, fps, blockSec);
+    const all = plan[0].length + plan[1].length;
+    let done = 0;
+    onProgress(0, all);
+    for (const part of [1, 2] as const) await cutInBlocks(bin, src, outs[part - 1], plan[part - 1], k, fps, part, !steady, () => onProgress(++done, all));
+    return;
+  }
+  for (const part of [1, 2] as const) {
+    await run(bin, ["-y", "-i", src, ...frameCutArgs(src, k, fps, part, !steady), outs[part - 1]]);
+    onProgress(part, 2);
+  }
+}
+
+export type Progress = (done: number, total: number) => void;
 
 export function run(bin: string, args: string[]) {
   return new Promise<void>((resolve, reject) => {
@@ -61,7 +170,7 @@ const safeName = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").rep
  * Splits one output of a finished job at `at` seconds into two NEW files, each its own job (so each can be
  * renamed, archived or deleted on its own). Files are named "<original>_split_<n>.<ext>"; the original stays.
  */
-export async function splitOutput(jobId: string, index: number, at: number) {
+export async function splitOutput(jobId: string, index: number, at: number, onProgress?: Progress) {
   const bin = findFfmpeg();
   if (!bin) throw new Error("ffmpeg לא מותקן במחשב הזה. התקיני אותו (למשל brew install ffmpeg) ונסי שוב.");
   const job = getJob(jobId);
@@ -94,8 +203,11 @@ export async function splitOutput(jobId: string, index: number, at: number) {
     { n: numbers[0], file: path.join(dir, `${base}_split_${numbers[0]}${ext}`), args: cut(1) },
     { n: numbers[1], file: path.join(dir, `${base}_split_${numbers[1]}${ext}`), args: cut(2) },
   ];
+  // Reserve both names now: a long split writes its files only at the end, and another split must not take them.
+  for (const k of numbers) fs.writeFileSync(path.join(dir, `${base}_split_${k}${ext}`), "", { flag: "wx" });
   try {
-    for (const p of parts) await run(bin, ["-y", "-i", src, ...p.args, p.file]);
+    if (out.kind === "video") await cutVideo(bin, src, parts.map((p) => p.file), frame, fps, onProgress);
+    else for (const p of parts) await run(bin, ["-y", "-i", src, ...p.args, p.file]);
     for (const p of parts) if (!fs.existsSync(p.file) || fs.statSync(p.file).size < (out.kind === "video" ? 2000 : 1)) throw new Error("הנקודה שנבחרה חורגת מאורך הקובץ");
   } catch (e) {
     for (const p of parts) fs.rmSync(p.file, { force: true });
@@ -121,7 +233,7 @@ export async function splitOutput(jobId: string, index: number, at: number) {
  * Moves the cut by exactly one frame. direction -1: the last frame of part 1 goes to the start of part 2;
  * direction +1: the first frame of part 2 goes to the end of part 1. Both files are re-cut from the original.
  */
-export async function shiftSplit(partOneId: string, direction: number) {
+export async function shiftSplit(partOneId: string, direction: number, onProgress?: Progress) {
   const bin = findFfmpeg();
   if (!bin) throw new Error("ffmpeg לא מותקן במחשב הזה.");
   const a = getJob(partOneId);
@@ -143,13 +255,18 @@ export async function shiftSplit(partOneId: string, direction: number) {
   const tmpA = outA.replace(/(\.[^./\\]+)$/, ".tmp$1");
   const tmpB = outB.replace(/(\.[^./\\]+)$/, ".tmp$1");
   try {
-    await run(bin, ["-y", "-i", src, ...frameCutArgs(src, frame, fps, 1), tmpA]);
-    await run(bin, ["-y", "-i", src, ...frameCutArgs(src, frame, fps, 2), tmpB]);
+    await cutVideo(bin, src, [tmpA, tmpB], frame, fps, onProgress);
     if (!fs.existsSync(tmpB) || fs.statSync(tmpB).size < 2000) throw new Error("אין עוד פריימים בקטע 2");
   } catch (e) {
     fs.rmSync(tmpA, { force: true });
     fs.rmSync(tmpB, { force: true });
     throw e;
+  }
+  // the cut can take minutes; a part deleted meanwhile must not come back
+  if ([a, b].some((j) => getJob(j.id)?.deleted !== 0)) {
+    fs.rmSync(tmpA, { force: true });
+    fs.rmSync(tmpB, { force: true });
+    throw new Error("אחד הקטעים נמחק בזמן ההזזה, ולכן לא שונה כלום");
   }
   fs.renameSync(tmpA, outA);
   fs.renameSync(tmpB, outB);
